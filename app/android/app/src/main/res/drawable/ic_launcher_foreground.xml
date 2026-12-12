@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自适应图标前景层：牌堆 + 勾（矢量，与 design/logo/03-stack-check.svg 同几何）。
+     坐标沿用主稿的 512 画布，靠 group 缩放进 108dp 视口：
+     scale 0.178 → 牌堆高 49dp（完全落在 72dp 可见区/圆形遮罩内），
+     居中的 translate 8.43 让外框中心落在 (54,54)。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.178"
+        android:scaleY="0.178"
+        android:translateX="8.43"
+        android:translateY="8.43">
+        <!-- 后层牌（task 蓝） -->
+        <path
+            android:fillColor="#6FA8DC"
+            android:pathData="M159,181 H291 A27,27 0 0 1 318,208 V366 A27,27 0 0 1 291,393 H159 A27,27 0 0 1 132,366 V208 A27,27 0 0 1 159,181 Z" />
+        <!-- 中层牌（project 紫） -->
+        <path
+            android:fillColor="#B08BD4"
+            android:pathData="M190,150 H322 A27,27 0 0 1 349,177 V335 A27,27 0 0 1 322,362 H190 A27,27 0 0 1 163,335 V177 A27,27 0 0 1 190,150 Z" />
+        <!-- 顶牌（白） -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M221,119 H353 A27,27 0 0 1 380,146 V304 A27,27 0 0 1 353,331 H221 A27,27 0 0 1 194,304 V146 A27,27 0 0 1 221,119 Z" />
+        <!-- 勾（开始绿） -->
+        <path
+            android:pathData="M247,220 l35,39 l52,-71"
+            android:strokeColor="#34C759"
+            android:strokeWidth="30"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

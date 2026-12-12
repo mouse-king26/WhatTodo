@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13 主题图标（单色层）：前牌整框 + 中/后层只留没被挡住的左+下 L 形（暗示厚度），
+     牌堆中间一枚勾。系统只取 alpha 再染色，所以三层不能都用填色（会糊成一整块），
+     也不能都画整框（勾会和中层轮廓相交）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.178"
+        android:scaleY="0.178"
+        android:translateX="8.43"
+        android:translateY="8.43">
+        <!-- 中层的左 + 下边（被前牌挡住的右上部分不画） -->
+        <path
+            android:pathData="M163,335 V177 A27,27 0 0 1 190,150 M163,362 H322"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="15"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <!-- 后层的左 + 下边 -->
+        <path
+            android:pathData="M132,366 V208 A27,27 0 0 1 159,181 M132,393 H291"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="15"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <!-- 顶牌整框 -->
+        <path
+            android:pathData="M221,119 H353 A27,27 0 0 1 380,146 V304 A27,27 0 0 1 353,331 H221 A27,27 0 0 1 194,304 V146 A27,27 0 0 1 221,119 Z"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="15" />
+        <!-- 勾 -->
+        <path
+            android:pathData="M247,220 l35,39 l52,-71"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="30"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- What Todo 图标主稿：牌堆 + 勾。
+       三层错位 = 牌堆厚度，颜色取 App 自己的牌色（蓝 #6FA8DC task / 紫 #B08BD4 project），
+       顶牌白 + 开始绿 #34C759 勾；底色 = 默认主题色 #5FB49C。
+       合成外框 248×274，几何中心精确对齐 (256,256)。
+       Android 资源由 tools/gen_icons.sh + res/drawable/ic_launcher_*.xml 从这里派生。 -->
+  <rect width="512" height="512" rx="112" fill="#5FB49C"/>
+  <rect x="132" y="181" width="186" height="212" rx="27" fill="#6FA8DC"/>
+  <rect x="163" y="150" width="186" height="212" rx="27" fill="#B08BD4"/>
+  <rect x="194" y="119" width="186" height="212" rx="27" fill="#FFFFFF"/>
+  <path d="M247 220 l35 39 l52 -71" fill="none" stroke="#34C759" stroke-width="30"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

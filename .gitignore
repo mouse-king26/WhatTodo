@@ -1,0 +1,6 @@
+# 仓库级：构建产物、测试截图、密钥不入库
+test-artifacts/
+API_Key
+app/build/
+.worktrees/
+dist/

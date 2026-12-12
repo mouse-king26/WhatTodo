@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 资源压缩保留清单：release 构建默认开 shrinkResources（Flutter gradle 插件的
+     FlutterPluginUtils.shouldShrinkResources 默认 true），只被 Dart 里按名字引用的
+     资源会被判为不可达并删掉，构建期不报错，运行时才炸。
+     ic_stat_notify 只在 notifier.dart 里以字符串传给 flutter_local_notifications，
+     Android 侧无任何静态引用，必须在这里保。Dart 里新增按名字用的资源时同样加进来。 -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_notify" />

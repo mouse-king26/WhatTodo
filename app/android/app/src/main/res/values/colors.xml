@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 启动图标底色 = App 默认主题色（与 app/lib/app/theme.dart 的
+         kDefaultThemeSeed 同值，改主题色板时这里要一起改） -->
+    <color name="ic_launcher_background">#5FB49C</color>
+</resources>
