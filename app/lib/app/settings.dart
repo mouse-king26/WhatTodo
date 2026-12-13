@@ -19,6 +19,7 @@ class Settings {
     this.energyLevel = EnergyLevel.normal,
     this.themeSeed = kDefaultThemeSeedValue,
     this.calendarId,
+    this.reminderTimeoutSec = 30,
   });
 
   /// OpenAI 兼容服务配置
@@ -47,6 +48,13 @@ class Settings {
   /// 本 App 在系统日历创建的独立分组 id（首启创建后写入）
   final String? calendarId;
 
+  /// 提醒通知弹出后自动消退的秒数；0 = 不消退（§9 渠道 timeoutAfter）
+  final int reminderTimeoutSec;
+
+  /// [reminderTimeoutSec] 的注册用形态：null = 不消退
+  int? get reminderTimeoutMs =>
+      reminderTimeoutSec <= 0 ? null : reminderTimeoutSec * 1000;
+
   LlmConfig get llmConfig =>
       LlmConfig(baseUrl: llmBaseUrl, apiKey: llmApiKey, model: llmModel);
 
@@ -61,6 +69,7 @@ class Settings {
     EnergyLevel? energyLevel,
     int? themeSeed,
     String? calendarId,
+    int? reminderTimeoutSec,
   }) => Settings(
     llmBaseUrl: llmBaseUrl ?? this.llmBaseUrl,
     llmApiKey: llmApiKey ?? this.llmApiKey,
@@ -72,6 +81,7 @@ class Settings {
     energyLevel: energyLevel ?? this.energyLevel,
     themeSeed: themeSeed ?? this.themeSeed,
     calendarId: calendarId ?? this.calendarId,
+    reminderTimeoutSec: reminderTimeoutSec ?? this.reminderTimeoutSec,
   );
 }
 
@@ -86,6 +96,7 @@ class SettingsNotifier extends AsyncNotifier<Settings> {
   static const _kEnergyLevel = 'energyLevel';
   static const _kThemeSeed = 'themeSeed';
   static const _kCalendarId = 'calendarId';
+  static const _kReminderTimeoutSec = 'reminderTimeoutSec';
 
   /// DeepSeek 默认配置；用户可在设置页改成任意 OpenAI 兼容服务
   static const defaultBaseUrl = 'https://api.deepseek.com';
@@ -114,6 +125,7 @@ class SettingsNotifier extends AsyncNotifier<Settings> {
       },
       themeSeed: p.getInt(_kThemeSeed) ?? kDefaultThemeSeedValue,
       calendarId: p.getString(_kCalendarId),
+      reminderTimeoutSec: p.getInt(_kReminderTimeoutSec) ?? 30,
     );
   }
 
@@ -155,6 +167,9 @@ class SettingsNotifier extends AsyncNotifier<Settings> {
 
   Future<void> setCalendarId(String v) =>
       _write((p) => p.setString(_kCalendarId, v));
+
+  Future<void> setReminderTimeoutSec(int v) =>
+      _write((p) => p.setInt(_kReminderTimeoutSec, v));
 }
 
 final settingsProvider = AsyncNotifierProvider<SettingsNotifier, Settings>(

@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../domain/entities/enums.dart';
+import 'theme.dart' show kDdlSoonColor;
+
 /// 视觉基准：页面留白、间距、圆角。各页面只引用这里，不散写数字。
 const double kRadiusCard = 12;
 const double kRadiusChip = 7;
@@ -563,4 +566,93 @@ class UnfocusOnTap extends StatelessWidget {
       child: child,
     );
   }
+}
+
+// ---------------- 标签与格式化 ----------------
+
+String tierLabel(Tier t) => switch (t) {
+  Tier.chore => '琐事',
+  Tier.task => '任务',
+  Tier.project => '项目',
+};
+
+String intensityLabel(Intensity i) => switch (i) {
+  Intensity.low => '低',
+  Intensity.medium => '中',
+  Intensity.high => '高',
+};
+
+/// DDL 提醒的提前量档位（分钟）：任务表单下拉的唯一来源。
+/// 模型可能返回任意整数，落进表单前一律 [nearestDdlRemindLead] 归位——
+/// 下拉框拿到不在 items 里的值会断言(debug)或显示空白而值仍在(release)
+const kDdlRemindLeads = [1440, 180, 60, 30];
+
+/// 任意提前量 → 最近的一档；null/无效给默认 30 分钟（ARCH §5.1 本地基线）
+int nearestDdlRemindLead(int? minutes) =>
+    _nearest(minutes, kDdlRemindLeads) ?? 30;
+
+int? _nearest(int? value, List<int> options) {
+  if (value == null) return null;
+  var best = options.first;
+  for (final o in options) {
+    if ((o - value).abs() < (best - value).abs()) best = o;
+  }
+  return best;
+}
+
+/// 提前量 → 下拉框文案
+String ddlRemindLeadLabel(int minutes) => switch (minutes) {
+  1440 => '提前 1 天',
+  180 => '提前 3 小时',
+  60 => '提前 1 小时',
+  30 => '提前 30 分钟',
+  _ => '提前 $minutes 分钟',
+};
+
+/// 日程提醒的提前量档位（分钟；0 = 开始时刻提醒）：日程表单下拉的唯一来源。
+/// 模型/库里的任意整数落表单前归位，规则同 [kDdlRemindLeads]
+const kScheduleRemindLeads = [0, 5, 10, 15, 30];
+
+/// 日程提醒归位；null（不提醒）本身就是合法档位
+int? nearestScheduleRemind(int? minutes) =>
+    minutes == null ? null : _nearest(minutes, kScheduleRemindLeads);
+
+String _weekCn(int weekday) => switch (weekday) {
+      1 => '一', 2 => '二', 3 => '三', 4 => '四', 5 => '五', 6 => '六', _ => '日',
+    };
+
+/// 实例时刻：M/d 周X HH:mm（日程列表副标题与表单预览用）
+String fmtInstanceStart(DateTime d) =>
+    '${d.month}/${d.day} 周${_weekCn(d.weekday)} '
+    '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+String formatDdl(DateTime ddl, {DateTime? now}) {
+  final left = ddl.difference(now ?? DateTime.now());
+  if (left.isNegative) return '过期 ${_humanize(-left)}';
+  return '还剩 ${_humanize(left)}';
+}
+
+String _humanize(Duration d) {
+  if (d.inDays >= 1) return '${d.inDays} 天';
+  if (d.inHours >= 1) return '${d.inHours} 小时';
+  return '${d.inMinutes} 分钟';
+}
+
+/// DDL chip 的配色与图标：过期/24 小时内 红+闹钟，3 天内 琥珀+日历，
+/// 其余中性（色为 null，调用方用 onSurfaceVariant）
+({Color? color, IconData icon}) ddlTagStyle(
+  ColorScheme scheme,
+  DateTime ddl, {
+  DateTime? now,
+}) {
+  final hours = ddl.difference(now ?? DateTime.now()).inHours;
+  if (hours < 24) return (color: scheme.error, icon: Icons.alarm);
+  if (hours < 72) return (color: kDdlSoonColor, icon: Icons.event_outlined);
+  return (color: null, icon: Icons.event_outlined);
+}
+
+/// 预估时长的文案：120 分钟以内（含）按分钟，超过按小时（1 位小数）
+String formatEstimate(int minutes) {
+  if (minutes <= 120) return '$minutes 分钟';
+  return '${(minutes / 60).toStringAsFixed(1)} 小时';
 }

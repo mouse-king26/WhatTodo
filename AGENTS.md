@@ -27,6 +27,7 @@
 ## 工作原则
 
 - **命令里不写 `cd`**：bash 工具的工作目录已经是项目根。
+- **大改完自动装机，小修不跑长任务**：一批大改动做定（analyze / test / build 全过）就直接 `adb install -r app/build/app/outputs/flutter-apk/app-debug.apk` 装到真机，再给验收清单；无设备或装失败只报一句，不阻塞后续。之后的细节修正（文案、间距、小逻辑）**不跑 build / install / test**，改动累计到下一次大改或用户点名时再统一构建装机。
 - **改文件用 edit / codemode / write，不要用脚本改**：单点改动 `edit`；同一模式在多处/多文件机械替换用 `codemode` 里批量 `tools.edit`；整文件重写用 `write`。
 - **从 v1 移植代码时正文用 cp、只付增量的 token**：近全等（只改 import/注释）的文件先 `cp` 进来再用 `edit` 打补丁（`grep -n` 定位改动点），不 read 全文后用 `write` 重新生成——后者付约两倍 token 且引入转写漂移风险，改完跑 `tools/port_audit.py` 验语义一致。真重构（剪一半/拆文件）才走 read→write。
 - 实现任何功能前，先把所有不明确之处向用户问清楚（反复追问），减少事后返工。文档说了 X 但觉得现阶段可以 Y 的，一律问，不自行折中。

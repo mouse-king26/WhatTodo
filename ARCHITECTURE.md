@@ -181,6 +181,7 @@ Active 聚焦页结算的产物，能量账单与项目累计的记账单位。
 | `energyLevel` | 上次能量档选择（0/1/2） | 1 常规续航 |
 | `themeSeed` | 主题种子色 | `#5FB49C` |
 | `calendarId` | 本 App 在系统日历创建的独立分组 id | 首启创建后写入 |
+| `reminderTimeoutSec` | 提醒通知弹出后自动消退的秒数；0 = 不消退 | 30 |
 
 ## 5. LLM 集成设计（core/llm + domain）
 
@@ -203,8 +204,8 @@ Active 聚焦页结算的产物，能量账单与项目累计的记账单位。
 - **刷新是唯一的重解析入口**：改了描述不点刷新，保存时编辑场景维持结构化字段旧值，新建场景按表单手填值落库——表单不强制解析。
 - **重新解析保留用户改过的字段**，只更新 title / ddl 等解析产物。
 - **描述含重复语义时返回 error**，表单禁用确认，提示「重复的任务请建成日程」。
+- **解析失败不预填**（含未配置 AI）：表单红横幅，未配置时只引导去设置页；字段一个都不自动填，用户手填。
 - **预测（与解析打包）**：tier / intensity / estimateMinutes（按 tier 语义填预计耗时或建议投入块）/ 提醒设置为 AI 预测的默认值，用户在表单可改。prompt 附最近 `predictExampleCount` 条（默认 20）任务（title/tier/intensity/estimate/提醒设置）作范例，并明确指示——「仿照最近一次相同（或类似）任务的设置；没有相似记录时用全局默认」。输入截断保护：范例条数和单条长度设上限，总长超限只保留最近的。
-- **本地基线**（LLM 失败或无历史时）：同 tier 历史实做均值 + 固定默认（琐事 10min / 任务 45min / 项目 120min；强度默认琐事=低、任务=中、项目=高；提醒默认开、提前 30min）。
 
 ### 5.2 日程实例生成（定义 → 实例）
 
@@ -301,7 +302,7 @@ Active 聚焦页结算的产物，能量账单与项目累计的记账单位。
 
 所有提醒走**精确闹钟**（Android AlarmManager setExactAndAllowWhileIdle，经 flutter_local_notifications 的 `zonedSchedule` 注册），App 进程被杀也能准时唤醒发通知。
 
-- **渠道**：提醒（日程实例开始、任务 DDL）统一走高重要性渠道，弹出/响铃/锁屏可见，`timeoutAfter` 自动消退。
+- **渠道**：提醒（日程实例开始、任务 DDL）统一走高重要性渠道，弹出/响铃/锁屏可见，`timeoutAfter` 按设置档位自动消退（30 秒 / 2 分钟 / 10 分钟 / 不消退，即时生效并重算已注册提醒）。
 - **时区**：`timezone` + `flutter_timezone` 取设备真实时区名，`TZDateTime` 由库负责跨时区/夏令时换算。
 - **权限**：清单声明 `USE_EXACT_ALARM`（Android 13+ 免授权；上架需申报用途）、`RECEIVE_BOOT_COMPLETED`（重启后恢复闹钟）；`POST_NOTIFICATIONS`（Android 13+ 运行时权限）启动时申请一次，用户拒过后系统不再弹框，设置页「提醒」分组顶部状态行跳系统通知设置，回到 App 重查状态。
 - **持久提醒全量重算**：触发时把应存在的提醒整个算出来（`planReminders` 纯函数：实例开始 + 任务 DDL），与自己号段内系统里多余的取消、应该有的覆盖写一遍。触发源 = 任务表/实例表任一变动（防抖）、启动、回前台；不做增量记账，幂等，进程被杀或漏掉触发点都不影响收敛。通知 id 由记录 id 稳定派生（同一条记录覆盖注册，不叠加），条数上限 200。
@@ -357,10 +358,10 @@ Material 3 清新浅色主题；页面底色由种子色派生浅调，控件取
 
 ## 12. 测试策略
 
-不做自动化集成测试；自动化侧只做纯函数单测（`flutter test`），UI 与整机行为由用户在真机上手动验收，助手不模拟 UI 操作（不 `input tap`、不盲点坐标、不代替用户装机）。
+不做自动化集成测试；自动化侧只做纯函数单测（`flutter test`），UI 与整机行为由用户在真机上手动验收，助手不模拟 UI 操作（不 `input tap`、不盲点坐标）。
 
-1. **单元测试**（纯函数，`flutter test`）：推荐漏斗（保底占位/打分/跳过队列）、结算异常判定与步进基准、日程实例窗口规划、LLM JSON 解析容错、提醒期望集合（哪些提醒、什么时刻、稳定 id）、分享幂等键。
-2. **助手侧诊断手段**：`flutter analyze`、`adb logcat` 定位崩溃、直查库与 prefs（`adb exec-out run-as dev.whattodo.app cat app_flutter/…sqlite`）。构建（`flutter build apk --debug`）随时可做；装机由用户决定时机。
+1. **单元测试**（纯函数，`flutter test`）：推荐漏斗（保底占位/打分/跳过队列）、结算异常判定与步进基准、日程实例窗口规划、LLM JSON 解析容错、提醒期望集合（哪些提醒、什么时刻、稳定 id）、分享幂等键。测与当前时间有关的 DAO 行为时用相对真实墙钟的日期：固定年月日的测试数据会随时间推移变成「过去」，软删清未来实例这类查询的结果就变了。
+2. **助手侧诊断手段**：`flutter analyze`、`adb logcat` 定位崩溃、直查库与 prefs（`adb exec-out run-as dev.whattodo.app cat app_flutter/…sqlite`）。**大改完成即构建并装机**：`flutter build apk --debug` 后 `adb install -r`（无设备/失败只提示，不阻塞）；之后的小修不跑 build/install/测试，累计到下一次大改再装机。
 3. **真机验收**：每个里程碑收尾时，助手产出验收清单（改了什么、应该看到什么、怎么算通过），用户按清单在真机执行。
 4. **手机**：Huawei Mate 20 Pro（Android 10，EMUI）与三星新机（Android 16）；`tools/` 下封装 adb 常用操作。模拟“覆盖安装”只能 `adb install -r`；`pm clear` 会连 shared_prefs 一起清掉（v1 设置键不保留），不要用它模拟升级。
 

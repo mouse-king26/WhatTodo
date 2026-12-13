@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/db/database.dart' show Task;
 import '../domain/entities/enums.dart';
 
 /// 全局路由观察者：页面用 RouteAware 感知「从别的页面回到本页」
@@ -66,6 +67,29 @@ Color tierColor(Tier t) => switch (t) {
   Tier.task => const Color(0xFF6FA8DC), // 天蓝
   Tier.project => const Color(0xFFB08BD4), // 淡紫
 };
+
+/// 强度色：低→高依次转暖，与 tier 的青/蓝/紫拉开（标签底色取它的浅调）
+Color intensityColor(Intensity i) => switch (i) {
+  Intensity.low => const Color(0xFF4FA98C), // 凉青
+  Intensity.medium => const Color(0xFFC98A21), // 琥珀
+  Intensity.high => const Color(0xFFC2584C), // 砖红
+};
+
+/// 卡片左侧色条用的紧急色：tier 定色相，DDL 临期加深、过期变红
+Color cardColor(Task t, {DateTime? now}) {
+  final base = tierColor(t.tier);
+  final ddl = t.ddl;
+  if (ddl == null) return base;
+  final left = ddl.difference(now ?? DateTime.now());
+  if (left.isNegative) return kDdlOverdueColor;
+  if (left.inHours < 24) {
+    return Color.lerp(base, kDdlOverdueColor, 0.45)!;
+  }
+  if (left.inHours < 72) {
+    return Color.lerp(base, kDdlOverdueColor, 0.2)!;
+  }
+  return base;
+}
 
 /// 卡片列表里左侧色条用的紧急色（DDL 分级，ARCH §11）
 const kDdlSoonColor = Color(0xFFC77700);

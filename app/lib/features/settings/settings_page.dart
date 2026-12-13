@@ -5,6 +5,18 @@ import '../../app/providers.dart';
 import '../../app/theme.dart';
 import '../../app/ui_kit.dart';
 import '../../core/llm/llm_client.dart';
+import '../../core/notification_settings.dart';
+import '../../core/notifications/notifier.dart';
+
+/// 提醒通知的自动消退档位（秒；0 = 不消退）。即时生效，不走底部保存条
+const kReminderTimeoutSecs = [30, 120, 600, 0];
+
+String reminderTimeoutLabel(int sec) => switch (sec) {
+      30 => '30 秒',
+      120 => '2 分钟',
+      600 => '10 分钟',
+      _ => '不消退',
+    };
 
 /// 设置页：分组卡片 + 底部固定保存条。主题色点选即时生效，
 /// 其余字段点保存落 prefs。
@@ -15,7 +27,8 @@ class SettingsPage extends ConsumerStatefulWidget {
   ConsumerState<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsPageState extends ConsumerState<SettingsPage> {
+class _SettingsPageState extends ConsumerState<SettingsPage>
+    with WidgetsBindingObserver {
   late final _baseUrl = TextEditingController(
     text:
         ref.read(settingsProvider).asData?.value.llmBaseUrl ??
@@ -45,6 +58,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   late bool _autoScheduleRemind =
       ref.read(settingsProvider).asData?.value.autoScheduleRemind ?? true;
 
+  // ---- 通知权限状态（回前台重查）----
+  bool? _notifAllowed;
+
   // ---- 连接检测：成功后按钮变对勾，改了任何连接字段就复原 ----
   bool _checking = false;
   bool _checked = false;
@@ -53,9 +69,28 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    Future(_refreshNotif);
     for (final c in [_baseUrl, _apiKey, _model]) {
       c.addListener(_resetCheck);
     }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 从系统通知设置页回来时重查
+    if (state == AppLifecycleState.resumed) Future(_refreshNotif);
+  }
+
+  Future<void> _refreshNotif() async {
+    final ok = await AppNotifier.instance.notificationsAllowed();
+    if (mounted) setState(() => _notifAllowed = ok);
+  }
+
+  /// 改提醒消退档位：即时写 prefs 并重算已注册的提醒
+  Future<void> _setTimeout(int sec) async {
+    await ref.read(settingsProvider.notifier).setReminderTimeoutSec(sec);
+    await ref.read(reminderSyncProvider).sync();
   }
 
   void _resetCheck() {
@@ -89,6 +124,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     for (final c in [_baseUrl, _apiKey, _model]) {
       c.removeListener(_resetCheck);
     }
@@ -250,9 +286,91 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ),
               ],
             ),
+            _group(
+              context,
+              title: '提醒',
+              icon: Icons.notifications_active_outlined,
+              children: [
+                _notifPermissionRow(context),
+                Text(
+                  '提醒由系统闹钟触发，App 不在前台也能收到。若收不到，依次检查：\n'
+                  '① 系统设置里允许本应用通知；\n'
+                  '② 华为/EMUI：应用启动管理改为手动管理（允许自启动、关联启动、后台活动），'
+                  '并在最近任务列表里下拉加锁。',
+                  style:
+                      Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.5),
+                ),
+                Text(
+                  '在最近任务里强行划掉应用会取消已注册的闹钟（Android 限制），重新打开 App 会自动补齐。',
+                  style:
+                      Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.5),
+                ),
+                const Text('通知弹出后自动消退：'),
+                SegmentedButton<int>(
+                  key: const Key('setting_reminder_timeout'),
+                  showSelectedIcon: false,
+                  segments: [
+                    for (final s in kReminderTimeoutSecs)
+                      ButtonSegment(
+                        value: s,
+                        label: Text(reminderTimeoutLabel(s)),
+                      ),
+                  ],
+                  selected: {
+                    ref.watch(settingsProvider).asData?.value.reminderTimeoutSec ?? 30,
+                  },
+                  onSelectionChanged: (v) => _setTimeout(v.first),
+                ),
+              ],
+            ),
           ],
         ),
       ),
+    );
+  }
+
+  /// 通知权限状态行：Android 13+ 的 POST_NOTIFICATIONS 不申请就一条提醒都发不出去，
+  /// 用户拒过后系统不再弹框，只能从这里跳系统设置开（回来时 didChangeAppLifecycleState 重查）
+  Widget _notifPermissionRow(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final ok = _notifAllowed;
+    if (ok == null) return const SizedBox.shrink();
+    if (ok) {
+      return Row(
+        children: [
+          Icon(Icons.check_circle_outline, size: 18, color: scheme.primary),
+          const SizedBox(width: 8),
+          const Text('通知已开启'),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.error_outline, size: 18, color: scheme.error),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '通知未开启：提醒不会弹出',
+                style: TextStyle(color: scheme.error),
+              ),
+            ),
+          ],
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            key: const Key('open_notification_settings'),
+            onPressed: () async {
+              await openNotificationSettings();
+              await _refreshNotif();
+            },
+            child: const Text('去系统设置开启'),
+          ),
+        ),
+      ],
     );
   }
 

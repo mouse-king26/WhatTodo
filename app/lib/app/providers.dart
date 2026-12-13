@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/db/database.dart';
 import '../core/llm/llm_client.dart';
+import '../core/notifications/reminder_sync.dart';
 import 'settings.dart';
 
 export 'settings.dart';
@@ -20,4 +21,16 @@ final llmClientProvider = Provider<LlmClient?>((ref) {
   final config = settings?.llmConfig;
   if (config == null || !config.isConfigured) return null;
   return LlmClient(config);
+});
+
+/// 提醒全量重算（§9）：read 一次即启动（订阅库变动 + 生命周期观察）。
+/// 设置页改提醒消退档位后调 sync() 收敛已注册的提醒
+final reminderSyncProvider = Provider<ReminderSync>((ref) {
+  final sync = ReminderSync(
+    ref.watch(dbProvider),
+    () => ref.read(settingsProvider.future),
+  );
+  sync.start();
+  ref.onDispose(sync.dispose);
+  return sync;
 });
