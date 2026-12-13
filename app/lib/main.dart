@@ -1,14 +1,14 @@
 import 'dart:async';
 
+import 'package:device_calendar_plus/device_calendar_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/instance_gen.dart';
 import 'app/providers.dart';
 import 'app/router.dart';
-import 'app/theme.dart';
 import 'core/db/seed.dart';
-import 'core/notifications/notifier.dart';
+import 'domain/entities/enums.dart';
 import 'domain/prompts.dart';
 
 Future<void> main() async {
@@ -24,19 +24,17 @@ Future<void> main() async {
   }
   // 首启播种默认日程（吃饭/睡觉），与普通日程同表同待遇
   await seedDefaultSchedules(db);
-  // 通知初始化失败(如 APK 里缺 @drawable/ic_stat_notify)不能挡住 runApp，
-  // 否则整屏白屏且用户无从察觉；通知不可用只影响提醒
-  try {
-    await AppNotifier.instance.init();
-  } catch (e, st) {
-    debugPrint('通知初始化失败，本次运行不发通知: $e\n$st');
-  }
-  // Android 13+ 通知权限：不是装完就有，不申请则提醒全哑。
-  // 首启问一次(系统只弹一次)，之后拒绝过的用户走设置页「通知权限」行去系统设置开
-  Future(() => AppNotifier.instance.notificationsAllowed(request: true));
+  // 日历权限（§8）：首启问一次(系统只弹一次)，拒绝过走设置页「日历」分组
+  // 引导。授权与否不阻塞启动；未授权时镜像与提醒不工作，授权后回前台收敛
+  unawaited(
+    DeviceCalendar.instance.requestPermissions().catchError((Object e) {
+      debugPrint('日历权限请求失败: $e');
+      return CalendarPermissionStatus.notDetermined;
+    }),
+  );
   _watchInstanceWindow(container);
-  // 提醒重算（§9）：启动时先算一遍，之后任务/实例变动与回前台各触发一次
-  container.read(reminderSyncProvider);
+  // 日历镜像（§8）：启动先收敛一轮，之后任务/实例变动与回前台各触发一次
+  container.read(calendarMirrorSyncProvider);
   runApp(
     UncontrolledProviderScope(container: container, child: const WhatTodoApp()),
   );
@@ -56,14 +54,14 @@ class WhatTodoApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // 主题种子色：设置页色板选的，改了立即整棵树重建
-    final seed = ref.watch(
-      settingsProvider.select((s) => s.asData?.value.themeSeed),
+    // 精力档决定全局主题色（§11）：切档即整棵树换肤
+    final energy = ref.watch(
+      settingsProvider.select((s) => s.asData?.value.energyLevel),
     );
     return MaterialApp.router(
       title: 'WhatTodo',
       debugShowCheckedModeBanner: false,
-      theme: buildTheme(seedOr(seed ?? kDefaultThemeSeedValue)),
+      theme: buildTheme(energySeed(energy ?? EnergyLevel.normal)),
       routerConfig: ref.watch(routerProvider),
     );
   }

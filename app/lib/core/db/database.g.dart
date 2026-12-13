@@ -147,6 +147,17 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
         type: DriftSqlType.dateTime,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _systemEventIdMeta = const VerificationMeta(
+    'systemEventId',
+  );
+  @override
+  late final GeneratedColumn<String> systemEventId = GeneratedColumn<String>(
+    'system_event_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -162,6 +173,7 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
     completedAt,
     deletedAt,
     lastAdvancedAt,
+    systemEventId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -260,6 +272,15 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
         ),
       );
     }
+    if (data.containsKey('system_event_id')) {
+      context.handle(
+        _systemEventIdMeta,
+        systemEventId.isAcceptableOrUnknown(
+          data['system_event_id']!,
+          _systemEventIdMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -325,6 +346,10 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}last_advanced_at'],
       ),
+      systemEventId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}system_event_id'],
+      ),
     );
   }
 
@@ -367,6 +392,9 @@ class Task extends DataClass implements Insertable<Task> {
 
   /// 最近推进时刻（结算时刷新；推荐冷却分输入）
   final DateTime? lastAdvancedAt;
+
+  /// 系统日历镜像事件 id（DDL 点事件，§8）
+  final String? systemEventId;
   const Task({
     required this.id,
     this.description,
@@ -381,6 +409,7 @@ class Task extends DataClass implements Insertable<Task> {
     this.completedAt,
     this.deletedAt,
     this.lastAdvancedAt,
+    this.systemEventId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -418,6 +447,9 @@ class Task extends DataClass implements Insertable<Task> {
     if (!nullToAbsent || lastAdvancedAt != null) {
       map['last_advanced_at'] = Variable<DateTime>(lastAdvancedAt);
     }
+    if (!nullToAbsent || systemEventId != null) {
+      map['system_event_id'] = Variable<String>(systemEventId);
+    }
     return map;
   }
 
@@ -448,6 +480,9 @@ class Task extends DataClass implements Insertable<Task> {
       lastAdvancedAt: lastAdvancedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(lastAdvancedAt),
+      systemEventId: systemEventId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(systemEventId),
     );
   }
 
@@ -474,6 +509,7 @@ class Task extends DataClass implements Insertable<Task> {
       completedAt: serializer.fromJson<DateTime?>(json['completedAt']),
       deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
       lastAdvancedAt: serializer.fromJson<DateTime?>(json['lastAdvancedAt']),
+      systemEventId: serializer.fromJson<String?>(json['systemEventId']),
     );
   }
   @override
@@ -495,6 +531,7 @@ class Task extends DataClass implements Insertable<Task> {
       'completedAt': serializer.toJson<DateTime?>(completedAt),
       'deletedAt': serializer.toJson<DateTime?>(deletedAt),
       'lastAdvancedAt': serializer.toJson<DateTime?>(lastAdvancedAt),
+      'systemEventId': serializer.toJson<String?>(systemEventId),
     };
   }
 
@@ -512,6 +549,7 @@ class Task extends DataClass implements Insertable<Task> {
     Value<DateTime?> completedAt = const Value.absent(),
     Value<DateTime?> deletedAt = const Value.absent(),
     Value<DateTime?> lastAdvancedAt = const Value.absent(),
+    Value<String?> systemEventId = const Value.absent(),
   }) => Task(
     id: id ?? this.id,
     description: description.present ? description.value : this.description,
@@ -532,6 +570,9 @@ class Task extends DataClass implements Insertable<Task> {
     lastAdvancedAt: lastAdvancedAt.present
         ? lastAdvancedAt.value
         : this.lastAdvancedAt,
+    systemEventId: systemEventId.present
+        ? systemEventId.value
+        : this.systemEventId,
   );
   Task copyWithCompanion(TasksCompanion data) {
     return Task(
@@ -560,6 +601,9 @@ class Task extends DataClass implements Insertable<Task> {
       lastAdvancedAt: data.lastAdvancedAt.present
           ? data.lastAdvancedAt.value
           : this.lastAdvancedAt,
+      systemEventId: data.systemEventId.present
+          ? data.systemEventId.value
+          : this.systemEventId,
     );
   }
 
@@ -578,7 +622,8 @@ class Task extends DataClass implements Insertable<Task> {
           ..write('createdAt: $createdAt, ')
           ..write('completedAt: $completedAt, ')
           ..write('deletedAt: $deletedAt, ')
-          ..write('lastAdvancedAt: $lastAdvancedAt')
+          ..write('lastAdvancedAt: $lastAdvancedAt, ')
+          ..write('systemEventId: $systemEventId')
           ..write(')'))
         .toString();
   }
@@ -598,6 +643,7 @@ class Task extends DataClass implements Insertable<Task> {
     completedAt,
     deletedAt,
     lastAdvancedAt,
+    systemEventId,
   );
   @override
   bool operator ==(Object other) =>
@@ -615,7 +661,8 @@ class Task extends DataClass implements Insertable<Task> {
           other.createdAt == this.createdAt &&
           other.completedAt == this.completedAt &&
           other.deletedAt == this.deletedAt &&
-          other.lastAdvancedAt == this.lastAdvancedAt);
+          other.lastAdvancedAt == this.lastAdvancedAt &&
+          other.systemEventId == this.systemEventId);
 }
 
 class TasksCompanion extends UpdateCompanion<Task> {
@@ -632,6 +679,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
   final Value<DateTime?> completedAt;
   final Value<DateTime?> deletedAt;
   final Value<DateTime?> lastAdvancedAt;
+  final Value<String?> systemEventId;
   final Value<int> rowid;
   const TasksCompanion({
     this.id = const Value.absent(),
@@ -647,6 +695,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
     this.completedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
     this.lastAdvancedAt = const Value.absent(),
+    this.systemEventId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   TasksCompanion.insert({
@@ -663,6 +712,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
     this.completedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
     this.lastAdvancedAt = const Value.absent(),
+    this.systemEventId = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title),
@@ -682,6 +732,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
     Expression<DateTime>? completedAt,
     Expression<DateTime>? deletedAt,
     Expression<DateTime>? lastAdvancedAt,
+    Expression<String>? systemEventId,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -698,6 +749,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
       if (completedAt != null) 'completed_at': completedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
       if (lastAdvancedAt != null) 'last_advanced_at': lastAdvancedAt,
+      if (systemEventId != null) 'system_event_id': systemEventId,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -716,6 +768,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
     Value<DateTime?>? completedAt,
     Value<DateTime?>? deletedAt,
     Value<DateTime?>? lastAdvancedAt,
+    Value<String?>? systemEventId,
     Value<int>? rowid,
   }) {
     return TasksCompanion(
@@ -732,6 +785,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
       completedAt: completedAt ?? this.completedAt,
       deletedAt: deletedAt ?? this.deletedAt,
       lastAdvancedAt: lastAdvancedAt ?? this.lastAdvancedAt,
+      systemEventId: systemEventId ?? this.systemEventId,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -780,6 +834,9 @@ class TasksCompanion extends UpdateCompanion<Task> {
     if (lastAdvancedAt.present) {
       map['last_advanced_at'] = Variable<DateTime>(lastAdvancedAt.value);
     }
+    if (systemEventId.present) {
+      map['system_event_id'] = Variable<String>(systemEventId.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -802,6 +859,7 @@ class TasksCompanion extends UpdateCompanion<Task> {
           ..write('completedAt: $completedAt, ')
           ..write('deletedAt: $deletedAt, ')
           ..write('lastAdvancedAt: $lastAdvancedAt, ')
+          ..write('systemEventId: $systemEventId, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3088,6 +3146,7 @@ typedef $$TasksTableCreateCompanionBuilder = TasksCompanion Function({
   Value<DateTime?> completedAt,
   Value<DateTime?> deletedAt,
   Value<DateTime?> lastAdvancedAt,
+  Value<String?> systemEventId,
   Value<int> rowid,
 });
 typedef $$TasksTableUpdateCompanionBuilder = TasksCompanion Function({
@@ -3104,6 +3163,7 @@ typedef $$TasksTableUpdateCompanionBuilder = TasksCompanion Function({
   Value<DateTime?> completedAt,
   Value<DateTime?> deletedAt,
   Value<DateTime?> lastAdvancedAt,
+  Value<String?> systemEventId,
   Value<int> rowid,
 });
 
@@ -3181,6 +3241,11 @@ class $$TasksTableFilterComposer extends Composer<_$AppDatabase, $TasksTable> {
     column: $table.lastAdvancedAt,
     builder: (column) => ColumnFilters(column),
   );
+
+  ColumnFilters<String> get systemEventId => $composableBuilder(
+    column: $table.systemEventId,
+    builder: (column) => ColumnFilters(column),
+  );
 }
 
 class $$TasksTableOrderingComposer
@@ -3256,6 +3321,11 @@ class $$TasksTableOrderingComposer
     column: $table.lastAdvancedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get systemEventId => $composableBuilder(
+    column: $table.systemEventId,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$TasksTableAnnotationComposer
@@ -3317,6 +3387,11 @@ class $$TasksTableAnnotationComposer
     column: $table.lastAdvancedAt,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get systemEventId => $composableBuilder(
+    column: $table.systemEventId,
+    builder: (column) => column,
+  );
 }
 
 class $$TasksTableTableManager
@@ -3360,6 +3435,7 @@ class $$TasksTableTableManager
                 Value<DateTime?> completedAt = const Value.absent(),
                 Value<DateTime?> deletedAt = const Value.absent(),
                 Value<DateTime?> lastAdvancedAt = const Value.absent(),
+                Value<String?> systemEventId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TasksCompanion(
                 id: id,
@@ -3375,6 +3451,7 @@ class $$TasksTableTableManager
                 completedAt: completedAt,
                 deletedAt: deletedAt,
                 lastAdvancedAt: lastAdvancedAt,
+                systemEventId: systemEventId,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -3392,6 +3469,7 @@ class $$TasksTableTableManager
                 Value<DateTime?> completedAt = const Value.absent(),
                 Value<DateTime?> deletedAt = const Value.absent(),
                 Value<DateTime?> lastAdvancedAt = const Value.absent(),
+                Value<String?> systemEventId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TasksCompanion.insert(
                 id: id,
@@ -3407,6 +3485,7 @@ class $$TasksTableTableManager
                 completedAt: completedAt,
                 deletedAt: deletedAt,
                 lastAdvancedAt: lastAdvancedAt,
+                systemEventId: systemEventId,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

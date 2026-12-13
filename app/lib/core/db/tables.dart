@@ -38,6 +38,9 @@ class Tasks extends Table {
   /// 最近推进时刻（结算时刷新；推荐冷却分输入）
   DateTimeColumn get lastAdvancedAt => dateTime().nullable()();
 
+  /// 系统日历镜像事件 id（DDL 点事件，§8）
+  TextColumn get systemEventId => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }

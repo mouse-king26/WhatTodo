@@ -13,9 +13,8 @@
 | 路由 | go_router |
 | 网络 | dio |
 | 分享接收 | receive_sharing_intent |
-| 通知 | flutter_local_notifications（精确闹钟） |
-| 系统日历 | device_calendar_plus（写入镜像，见 §8） |
-| 时区 | timezone + flutter_timezone |
+| 提醒 | 系统日历事件自带提醒（见 §8/§9） |
+| 系统日历 | device_calendar_plus（镜像写入，见 §8） |
 | 键值存储 | shared_preferences（设置项，随软件更新保留） |
 
 **LLM 接入方式**：OpenAI 兼容协议（`baseURL + apiKey + model` 均在设置页配置），兼容 GLM / OpenAI / DeepSeek 等。截图分享的多模态调用用同一个模型（需支持视觉），不单独配置 vision 模型。
@@ -32,13 +31,13 @@
 ```
 ┌────────────────────────────────────────────────┐
 │  UI 层 (features/)                             │
-│  主页(推荐卡+能量档)│Active聚焦页│添加表单│列表│日历│复盘│设置 │
+│  主页(推荐卡+精力档)│Active聚焦页│添加表单│列表│复盘│设置 │
 ├────────────────────────────────────────────────┤
 │  领域层 (domain/，纯 Dart 可单测)               │
 │  推荐漏斗│结算判定与步进│实例生成│解析预测│分享解析│
 ├────────────────────────────────────────────────┤
 │  数据/服务层 (core/)                            │
-│  drift DB│LLM 客户端│分享接收│通知/精确闹钟│系统日历│
+│  drift DB│LLM 客户端│分享接收│系统日历镜像（含提醒）│
 └────────────────────────────────────────────────┘
 ```
 
@@ -53,8 +52,7 @@ app/
       db/                     # drift 表定义、DAO、迁移
       llm/                    # LlmClient(dio + OpenAI 兼容)、JSON 提取校验
       sharing/                # 分享 Intent 接收、图片私有副本
-      notifications/          # 通知封装、精确闹钟注册、提醒全量重算
-      calendar/               # 系统日历读写与镜像同步
+      calendar/               # 系统日历镜像（纯函数规划 + 全量收敛，含提醒）
     domain/
       entities/               # 领域枚举与共享值类型（drift 行类型由 core/db 生成）
       recommend/              # 推荐漏斗（紧急保底 + 多维打分，纯函数）
@@ -63,15 +61,14 @@ app/
       prediction/             # 描述→结构化 + 默认值预测
       share/                  # 分享解析（kind 判定 + 结构化草稿）
     features/
-      home/                   # 首页：空档提示、能量档、3 张推荐卡、换一批
+      home/                   # 首页：空档提示、精力档、3 张推荐卡、换一批
       active/                 # Active 聚焦页 + 步进结算器
       form/                   # 统一添加/编辑表单（含分享快捷表单）
       share/                  # 分享队列与解析进度（app 级状态源）
       task_list/              # 任务列表（已完成/已删除/项目结项）
       schedule/               # 日程列表（已删除/已结束）
-      calendar_view/          # 日历视图
       review/                 # 能量账单复盘 + 每日打卡
-      settings/               # LLM 配置、自定义提示词、主题色等
+      settings/               # LLM 配置、自定义提示词、日历权限
   test/                       # 纯函数单测 + widget 测试
 ```
 
@@ -92,6 +89,7 @@ app/
 | ddlRemindLeadMin | int? | DDL 提前多久提醒 |
 | createdAt / completedAt / deletedAt | DateTime? | deletedAt 置位 = 软删除，行从各视图隐藏；恢复 = 清 deletedAt（完成与否由 completedAt 照旧派生），与日程同一套机制 |
 | lastAdvancedAt | DateTime? | 最近推进时刻（结算时刷新；推荐冷却分输入） |
+| systemEventId | String? | 系统日历镜像事件 id（DDL 点事件，见 §8） |
 
 - 任务状态不设列，全量派生：完成 = completedAt 非空；聚焦中 = active_state.taskId 指向本行；软删除 = deletedAt 非空；其余即推荐池中的待办。
 - 项目累计已投入时长 = 按 taskId 聚合 settlements，不设列。
@@ -178,10 +176,8 @@ Active 聚焦页结算的产物，能量账单与项目累计的记账单位。
 | `instanceCacheDays` | 日程实例缓存窗口天数 | 30 |
 | `predictExampleCount` | 解析预测时 prompt 附带的最近任务条数 | 20 |
 | `autoScheduleRemind` | 分享进来的日程默认带提醒与否 | 提醒 |
-| `energyLevel` | 上次能量档选择（0/1/2） | 1 常规续航 |
-| `themeSeed` | 主题种子色 | `#5FB49C` |
+| `energyLevel` | 上次精力档选择（0/1/2，同时决定主题色） | 1 中精力 |
 | `calendarId` | 本 App 在系统日历创建的独立分组 id | 首启创建后写入 |
-| `reminderTimeoutSec` | 提醒通知弹出后自动消退的秒数；0 = 不消退 | 30 |
 
 ## 5. LLM 集成设计（core/llm + domain）
 
@@ -237,20 +233,20 @@ Active 聚焦页结算的产物，能量账单与项目累计的记账单位。
 
 ### 6.1 上下文输入
 
-1. **可用时间窗口**：now → 今日内最近一个日程实例的开始时刻；今日后续无日程则标记为自由时间。主页顶部空档提示展示同一数据。
-2. **心理能量档**：0 满血在线（高/中强度）、1 常规续航（中/低强度）、2 脑子已废（低强度/琐事）。预设沿用 `energyLevel` 上次选择，用户切换时写回。
+1. **可用时间窗口**：now → 今日内最近一个日程实例的开始时刻（窗口到当日 24:00 为止）；今日后续无日程则标记为自由时间。主页顶部空档提示展示同一数据。
+2. **精力档**：0 高精力（高/中强度）、1 中精力（中/低强度）、2 低精力（低强度/琐事）。预设沿用 `energyLevel` 上次选择，用户切换时写回，并决定全局主题色（§11）。
 3. **跳过队列**：本轮已跳过的任务 id 集合，内存态（Riverpod），App 重启清空。
 
 ### 6.2 排序漏斗
 
-1. **紧急 DDL 保底**：筛选 `距离 DDL ≤ 24 小时`（或已逾期）且不在跳过队列的条目，无视能量与时间窗口限制，按 DDL 升序直接占据前 N 个坑位（N ≤ 3）。
+1. **紧急 DDL 保底**：筛选 `距离 DDL ≤ 24 小时`（或已逾期）且不在跳过队列的条目，无视精力与时间窗口限制，按 DDL 升序直接占据前 N 个坑位（N ≤ 3）。
 2. **多维软性打分**：剩余 3-N 个坑位由其余候选条目按综合得分填充：
-   - **能量匹配分**：intensity 与当前能量档越吻合得分越高。
-   - **时间窗口契合分**：琐事在空档 < 25m 时加分；任务的 estimateMinutes 小于空档加分；项目在该项目最小推进阈值 > 空档扣分。
-   - **近端 DDL 分**：1-7 天内到期的条目随临近平滑加分。
-   - **冷却与积压分**：lastAdvancedAt 越近临时负分冷却；长期积压未动的条目微弱加分。
+   - **精力匹配分**：intensity 与当前精力档偏好序位吻合（第 1 位满分、第 2 位一半、第 3 位 0）。
+   - **时间窗口契合分**：琐事在空档 < 25m 时加分；任务 estimateMinutes 放得下加分、放不下按超出比例扣分；项目建议投入块大于空档扣分。自由时间一律不加不减。
+   - **近端 DDL 分**：1-7 天内到期的条目随临近平滑加分（已逾期的走保底，不重复计）。
+   - **冷却与积压分**：12 小时内推进过的条目负分冷却；超过 3 天未推进（无推进记录按创建时间）微弱加分。
 
-权重与阈值为 domain 常量表（24h / 25m / 1-7 天等），行为由单测锁定。
+权重与阈值为 `ScoreWeights` 常量表（24h / 25m / 1-7 天 / 12h / 3 天等），行为由单测锁定。
 
 ### 6.3 翻页与重置
 
@@ -259,7 +255,7 @@ Active 聚焦页结算的产物，能量账单与项目累计的记账单位。
 
 ### 6.4 评估时机
 
-打开 App / 回主页、能量档切换、换一批、重置、结算或放一放回主页、任务池变动（新增/编辑/恢复）。
+打开 App / 回主页、精力档切换、换一批、重置、结算或放一放回主页、任务池变动（新增/编辑/恢复），以及**每 30 分钟一次的时间节拍**（对齐整点 / :30，回前台立刻补一次）：空档与近端 DDL 都以「现在」为输入，库不动也要随时钟重算。评估是 Provider 即时计算，无缓存。
 
 ## 7. Active 聚焦页与结算（domain/settlement）
 
@@ -292,23 +288,24 @@ Active 聚焦页结算的产物，能量账单与项目累计的记账单位。
 
 ## 8. 系统日历镜像（core/calendar，device_calendar_plus）
 
-本地数据库是主数据源，系统日历是镜像。
+本地数据库是主数据源，系统日历是镜像；**提醒也由系统日历事件自带**（§9）。
 
-- **写入**：首次启动在系统日历创建独立本地分组（名称 WhatTodo，ACCOUNT_TYPE_LOCAL），分组 id 存 `calendarId` 设置。实例生成/删除/恢复时同步 upsert / 删除该分组内的镜像事件，`schedule_instances.systemEventId` 记录映射；重生成时按 scheduleId + start 幂等覆盖。
-- **权限**：READ / WRITE_CALENDAR 运行时申请（查找/创建分组与写事件）。拒绝时功能不阻断，授权后由镜像全量收敛补齐；设置页状态行跳系统日历设置，回 App 重查。
-- **镜像失败不阻断本地落库**，下轮实例变动时补齐（镜像以本地库为期望集合做全量收敛，同 §9 的重算思路）。
+- **分组**：首启在系统日历创建独立本地分组（名称 WhatTodo，ACCOUNT_TYPE_LOCAL，色 `#5FB49C`），id 存 `calendarId` 设置。prefs 里的 id 失效（重装/清数据/用户删组）时按名收养旧组，找不到才新建。
+- **镜像内容**：日程实例（`ScheduleInstance.start/end`，无结束时间的 end = start）与有 DDL 的活跃任务（DDL 时刻的点事件）。提醒提前量取实例的 `remindBeforeStartMin` / 任务的 `remindAtDdl + ddlRemindLeadMin`（lead 为空按 30 分钟），日历提醒为 0 表示开始时刻提醒。
+- **全量收敛**：`planMirror`（纯函数）拿期望集合 × 分组内实际事件 id 算差集——缺失的建、多余的删；映射记在 `schedule_instances.systemEventId` / `tasks.systemEventId`。触发源 = 任务表/实例表任一变动（500ms 防抖）、启动、回前台。写回 systemEventId 会多跑一轮空收敛，收敛即停。
+- **用户手改以本地库为准**：手删镜像事件会被重建，手删改内容待该定义下次重新生成时覆盖，手建在 WhatTodo 分组里的事件会被清掉；其它日历一概不碰。
+- **权限**：READ + WRITE_CALENDAR 运行时申请（列事件要完整访问）。未授权时镜像与提醒都不工作，本地功能照常；设置页「日历」分组有状态行与引导，回到 App 重查并收敛一轮。
+- **镜像失败不阻断本地落库**：单条/整轮失败都只打日志，下轮触发补齐。
 
-## 9. 通知与后台
+## 9. 提醒（系统日历）
 
-所有提醒走**精确闹钟**（Android AlarmManager setExactAndAllowWhileIdle，经 flutter_local_notifications 的 `zonedSchedule` 注册），App 进程被杀也能准时唤醒发通知。
+提醒完全交给系统日历：App 不申请通知权限、不注册闹钟、不留后台服务。
 
-- **渠道**：提醒（日程实例开始、任务 DDL）统一走高重要性渠道，弹出/响铃/锁屏可见，`timeoutAfter` 按设置档位自动消退（30 秒 / 2 分钟 / 10 分钟 / 不消退，即时生效并重算已注册提醒）。
-- **时区**：`timezone` + `flutter_timezone` 取设备真实时区名，`TZDateTime` 由库负责跨时区/夏令时换算。
-- **权限**：清单声明 `USE_EXACT_ALARM`（Android 13+ 免授权；上架需申报用途）、`RECEIVE_BOOT_COMPLETED`（重启后恢复闹钟）；`POST_NOTIFICATIONS`（Android 13+ 运行时权限）启动时申请一次，用户拒过后系统不再弹框，设置页「提醒」分组顶部状态行跳系统通知设置，回到 App 重查状态。
-- **持久提醒全量重算**：触发时把应存在的提醒整个算出来（`planReminders` 纯函数：实例开始 + 任务 DDL），与自己号段内系统里多余的取消、应该有的覆盖写一遍。触发源 = 任务表/实例表任一变动（防抖）、启动、回前台；不做增量记账，幂等，进程被杀或漏掉触发点都不影响收敛。通知 id 由记录 id 稳定派生（同一条记录覆盖注册，不叠加），条数上限 200。
-- 无前台服务、无后台周期任务、无 wakelock：提醒全靠系统闹钟；错过提醒时刻（已过点才注册）不补发，打开 App 至少能看到任务与日程。
-- **核心功能不依赖后台**：极端情况下通知迟到或丢失，打开 App 即全量重算补齐状态。
-- EMUI 上需用户做一次性设置：通知权限 + 应用启动管理手动/最近任务加锁；设置页有说明文案。
+- **能力**：日历提醒只有「开始前 X 分钟」（0 = 开始时刻）一种形态，任务 DDL 用 DDL 时刻的点事件表达，与归档位一一对应。
+- **声音/振动/锁屏/自动消退**归系统日历 App 与系统通知设置管，App 不提供这些设置项。
+- **点提醒进的是系统日历**，不是本 App。
+- **错过不补**：已过提醒时刻才写入的事件，日历不补发；打开 App 即可在主页与列表看到内容。
+- 可靠性来源：CalendarProvider 是系统组件，事件写完不依赖本 App 存活。
 
 ## 10. 分享收录流
 
@@ -341,26 +338,25 @@ LLM 不可用时表单上方红色横幅引导去设置 API，已填内容保留
 
 ## 11. UI 与主题
 
-页面：主页 / Active 聚焦页 / 统一添加表单 / 任务列表 / 日程列表 / 日历视图 / 复盘页 / 设置页。
+页面：主页 / Active 聚焦页 / 统一添加表单 / 任务列表 / 日程列表 / 复盘页 / 设置页。不画 App 内日历视图——日历与提醒都交给系统日历（§8）。
 
 **固定竖屏**（Manifest `android:screenOrientation="portrait"`）。
 
-- **主页**：顶部日程空档提示（距下一日程 X 分钟 / 今日自由时间）、能量三档切换、3 张推荐卡片、「换一批」。琐事卡片直接勾选完成；任务/项目卡片点击进入 Active。
+- **主页**：顶部空档提示（两行：「下一日程：标题」加粗 + 「还有 X 小时」，四舍五入到 0.5h，不足 15 分钟写「不到 15 分钟」；今日无后续则写「今日没有更多日程」）、精力三档切换（带电量图标）、3 张推荐卡片、推荐区标题行右侧「换一批」/「重置」。琐事卡片直接勾选完成；任务/项目卡片点击进入 Active。
 - **Active 聚焦页**：标题、描述、锚点「开始于 HH:MM」、底部步进结算器、「先放一放」低调退出入口。结算组件按双模式渲染减法/加法按钮组与实时确认用时。
 - **添加表单**：描述 + 刷新解析按钮 + 结构化字段（标题/级别/强度/预计耗时，DDL 可手改）；顶部胶囊分段按钮切换任务/日程（两段共用同一个描述字段，切换不丢已输入内容）；不强制解析；error 禁确认、warning 展示。日程表单：描述 + 提醒设置 + 刷新 + 未来 `instanceCacheDays` 天实例预览（实例列表固定高度、独立滚动）；不提供结构化时间手动填写。分享快捷表单是同一个表单带分享内容打开，底部两按钮「取消丢弃 / 确认建立」。
 - **任务列表**：活跃任务（含直接开始，每条提供「删除」软删）；「已完成」入口（含琐事完结与项目结项）；「已删除」入口（软删恢复）；项目条目提供「结项」。
 - **日程列表**：普通列表不含已删除/已结束；「已删除日程」入口（恢复定义并重新生成实例）；「已结束日程」入口（可编辑，编辑后重判是否结束）。
-- **日历视图**：展示未来 `instanceCacheDays` 天窗口内的日程实例，任务在其 DDL 当天做标记。
 - **复盘页**：能量账单 = 按日聚合 Σ(强度权重 × 有效分钟)；今日清理琐事数；每日状态打卡（顺畅/一般/很累）。强度权重为常量表。
-- **设置页**：分组卡片（外观 / AI 服务 / 解析 / 提醒），保存键固定在底部条；LLM 配置（baseUrl / apiKey / model）、自定义解析提示词、通知与日历权限状态行；数据导出（复制 SQLite 文件到用户可见位置）。
+- **设置页**：分组卡片（AI 服务 / 解析 / 日历），保存键固定在底部条；LLM 配置（baseUrl / apiKey / model）、自定义解析提示词、日历权限状态行（未授权时引导请求/跳系统设置）；数据导出（复制 SQLite 文件到用户可见位置）。
 
-Material 3 清新浅色主题；页面底色由种子色派生浅调，控件取自 `colorScheme`。主题色从预设色板里选（`themeSeed`），全局生效并记住。列表/设置页共用视觉基元（`app/ui_kit.dart`）。
+Material 3 清新浅色主题；页面底色由种子色派生浅调，控件取自 `colorScheme`。主题色由精力档决定（高绿 `#5FB49C` / 中蓝 `#4F8FD4` / 低红 `#C2584C`），不设独立的主题色设置。列表/设置页共用视觉基元（`app/ui_kit.dart`）。
 
 ## 12. 测试策略
 
 不做自动化集成测试；自动化侧只做纯函数单测（`flutter test`），UI 与整机行为由用户在真机上手动验收，助手不模拟 UI 操作（不 `input tap`、不盲点坐标）。
 
-1. **单元测试**（纯函数，`flutter test`）：推荐漏斗（保底占位/打分/跳过队列）、结算异常判定与步进基准、日程实例窗口规划、LLM JSON 解析容错、提醒期望集合（哪些提醒、什么时刻、稳定 id）、分享幂等键。测与当前时间有关的 DAO 行为时用相对真实墙钟的日期：固定年月日的测试数据会随时间推移变成「过去」，软删清未来实例这类查询的结果就变了。
+1. **单元测试**（纯函数，`flutter test`）：推荐漏斗（保底占位/打分/跳过队列/空档）、结算异常判定与步进基准、日程实例窗口规划、LLM JSON 解析容错、日历镜像收敛（期望集合 × 实际 id 的建删、提醒提前量、DDL 点事件）、分享幂等键。测与当前时间有关的 DAO 行为时用相对真实墙钟的日期：固定年月日的测试数据会随时间推移变成「过去」，软删清未来实例这类查询的结果就变了。
 2. **助手侧诊断手段**：`flutter analyze`、`adb logcat` 定位崩溃、直查库与 prefs（`adb exec-out run-as dev.whattodo.app cat app_flutter/…sqlite`）。**大改完成即构建并装机**：`flutter build apk --debug` 后 `adb install -r`（无设备/失败只提示，不阻塞）；之后的小修不跑 build/install/测试，累计到下一次大改再装机。
 3. **真机验收**：每个里程碑收尾时，助手产出验收清单（改了什么、应该看到什么、怎么算通过），用户按清单在真机执行。
 4. **手机**：Huawei Mate 20 Pro（Android 10，EMUI）与三星新机（Android 16）；`tools/` 下封装 adb 常用操作。模拟“覆盖安装”只能 `adb install -r`；`pm clear` 会连 shared_prefs 一起清掉（v1 设置键不保留），不要用它模拟升级。
@@ -369,13 +365,12 @@ Material 3 清新浅色主题；页面底色由种子色派生浅调，控件取
 
 - **版本与发布**：版本号真源是根目录 `VERSION`，与 `app/pubspec.yaml` 同步，合并到 main 打 `v<版本>` 标签。正式签名密钥（`key.properties` + `whattodo-release.jks`）gitignore 不入库，离线备份。发行包不带 LLM key（`dist.sh` 硬校验签名与包内无 API_Key 内容；自测包由 `deploy.sh` 以 `--dart-define=LLM_API_KEY` 注入根目录 `API_Key`，gitignore）。
 - **同包名覆盖安装**：v2 与 v1 同 applicationId，`install -r` 互相覆盖；签名一致才能覆盖，否则需先卸载（卸载即清 v1 数据）。
-- **drift**：DateTime 列存秒级整数（表默认 `strftime('%s')`），手工注入测试数据用秒，写毫秒会变成 year 58840、闹钟注册报错。改表后重跑 `dart run build_runner build` 并 bump `schemaVersion`；schema 定基线前迁移用 `destructiveFallback`。drift 的 `watch()` 写库 Future 完成后会先发一次仍含旧数据的过期结果，几十毫秒后新流才发正确结果——刚写完别按流结果决策，判定抽纯函数或直查。单测里依赖库流的 provider 拿不到数据（watch 不发射），判定抽成纯函数测。widget 测试里不要直接 `await` drift 查询（fake async 不推进、永久挂住），包 `tester.runAsync(...)`。
+- **drift**：DateTime 列存秒级整数（表默认 `strftime('%s')`），手工注入测试数据用秒，写毫秒会变成 year 58840。改表后重跑 `dart run build_runner build` 并 bump `schemaVersion`；schema 定基线前迁移用 `destructiveFallback`。drift 的 `watch()` 写库 Future 完成后会先发一次仍含旧数据的过期结果，几十毫秒后新流才发正确结果——刚写完别按流结果决策，判定抽纯函数或直查。单测里依赖库流的 provider 拿不到数据（watch 不发射），判定抽成纯函数测。widget 测试里不要直接 `await` drift 查询（fake async 不推进、永久挂住），包 `tester.runAsync(...)`。
 - **adb / Git Bash**：查库备份用 `adb exec-out run-as dev.whattodo.app cat app_flutter/…sqlite`（必须 exec-out，`adb shell cat` 的换行转换会弄坏库）；Git Bash 需 `export MSYS_NO_PATHCONV=1`（否则 `/data` 被转成本地盘路径），此时本地侧路径用 `$(cygpath -w …)`；`/tmp` 是虚拟路径，Python 代码内部写 `/tmp/...` 会被解析成当前盘符根目录。
 - **Kotlin 增量编译（Windows）**：`device_calendar_plus_android` 开增量编译会在 Windows 上报 `Could not close incremental caches in …/caches-jvm/jvm/kotlin: class-fq-name-to-source.tab…` 而构建失败，`android/gradle.properties` 里 `kotlin.incremental=false` 后正常。
 - **并发会话**：共用 SDK 的 startup lock 与 pub cache（`Waiting for another flutter command…`），互卡时等对方跑完，不 kill `flutter_tester.exe`；Gradle daemon 内存紧张会 JVM crash，`gradlew --stop` 后临时降 `-Xmx` 再 build；偶发 `assembleRelease` 报 `Gradle build daemon has been stopped` 是别的会话跑了 `--stop`，重跑即可。
 - **worktree 清理**（Windows）：`git worktree remove` 因 `app/build/` 长文件名报错删不净时，先 `robocopy <空目录> .worktrees/<slug> /MIR /R:0 /W:0` 清空，再 `rm -rf`，最后 `git worktree prune`。
-- **release 资源压缩**（默认开）：只在 Dart 里按名字用的资源会被判为不可达删掉（构建不报错、装上才炸，如通知小图标 `invalid_icon` 白屏）。按名字引用的资源加进 `res/raw/keep.xml` 的 `tools:keep`，构建后 `aapt2 dump resources` 确认。状态栏通知小图标必须纯白剪影（`ic_stat_notify.xml`，系统只取 alpha 染色），不能指向彩色 mipmap。
-- **Android 13+ 通知权限**：`POST_NOTIFICATIONS` 不申请就一条提醒都发不出且无报错；机制见 §9。
+- **release 资源压缩**（默认开）：只在 Dart 里按名字用的资源会被判为不可达删掉（构建不报错、装上才炸）。按名字引用的资源加进 `res/raw/keep.xml` 的 `tools:keep`，构建后 `aapt2 dump resources` 确认。本 App 无常驻通知图标资源（提醒走系统日历）。
 
 ## 14. 里程碑
 
@@ -383,10 +378,10 @@ Material 3 清新浅色主题；页面底色由种子色派生浅调，控件取
 |---|---|---|
 | M0 骨架 | Flutter 工程 + 依赖 + drift schema + 路由/主题 + 设置页（LLM 配置）+ 播种 | 空壳可装机，设置页可存 LLM 配置 |
 | M1 录入 | 添加/编辑表单 + 解析预测（含 error/warning）+ 任务列表（已完成/已删除） | 手测录入→解析→落库→列表可见 |
-| M2 日程 | 实例生成（窗口维护/退避重试/红横幅）+ 日程列表 + DDL/日程精确闹钟提醒 | 杀后台后真机收到通知 |
-| M3 日历镜像 | device_calendar_plus 写入（独立分组镜像）+ 日历视图 | 系统日历见镜像事件 |
-| M4 主页 | 推荐漏斗 + 能量档 + 换一批/跳过队列/重置 + 空档提示 | 手测排序符合漏斗规则 |
+| M2 日程 | 实例生成（窗口维护/退避重试/红横幅）+ 日程列表 | 日程定义→实例生成落库、列表可见 |
+| M3 日历镜像 | device_calendar_plus 写入（独立分组镜像，含任务 DDL）+ 提醒改由系统日历（拆除 App 内通知子系统） | 系统日历见镜像事件、到点收到日历提醒 |
+| M4 主页 | 推荐漏斗 + 精力档（决定主题色）+ 换一批/跳过队列/重置 + 空档提示 | 手测排序符合漏斗规则 |
 | M5 Active | 聚焦页 + 双模式步进结算 + 先放一放 + kill 后现场恢复 | kill 重开直达 Active，结算落账正确 |
 | M6 分享 | 分享接收（文字/图片）+ 快捷表单（确认/丢弃）+ 幂等 | adb 模拟分享实测（含 kill 后恢复） |
 | M7 复盘 | 能量账单 + 每日打卡 + 数据导出 | 账单聚合与打卡手测通过 |
-| M8 打磨 | 主题色板、动画走查、真机全流程回归、发布准备 | 全流程通过 |
+| M8 打磨 | 动画走查、真机全流程回归、发布准备 | 全流程通过 |

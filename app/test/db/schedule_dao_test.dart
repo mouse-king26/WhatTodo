@@ -126,7 +126,7 @@ void main() {
     expect((await db.watchSchedules(ended: true).first).single.id, id);
   });
 
-  test('ddlReminderTasks：未完成未删除且开了提醒且有 DDL', () async {
+  test('activeTasksWithDdl：未完成未删除且有 DDL（含无提醒的）', () async {
     Future<String> task(
       String title, {
       bool remind = true,
@@ -148,40 +148,43 @@ void main() {
         });
 
     final a = await task('交作业', ddl: now.add(const Duration(days: 1)));
-    await task('关提醒', ddl: now.add(const Duration(days: 1)), remind: false);
+    // 不开提醒也要镜像（DDL 点事件），只是不带日历提醒
+    final b = await task(
+      '关提醒',
+      ddl: now.add(const Duration(days: 1)),
+      remind: false,
+    );
     await task('没DDL');
     await task('已完成', ddl: now.add(const Duration(days: 1)), complete: true);
     await task('已删除', ddl: now.add(const Duration(days: 1)), delete: true);
 
-    final rows = await db.ddlReminderTasks(now);
-    expect(rows.map((t) => t.id), [a]);
+    final rows = await db.activeTasksWithDdl();
+    expect(rows.map((t) => t.id).toSet(), {a, b});
   });
 
-  test('upcomingRemindInstances：只捞设了提醒且未开始的', () async {
+  test('watchInstancesBetween：只给今日窗口内的实例', () async {
     final id = await addDef('d4', remind: 10);
-    await db.insertSchedule(SchedulesCompanion.insert(
-      id: 'd5',
-      description: '无提醒日程',
-    ));
     final today = DateTime(2026, 11, 20);
-    await db.applyGeneration(
-      'd5',
-      today,
-      today.add(const Duration(days: 29)),
-      rows: [GeneratedInstance(title: '无提醒', start: today.add(const Duration(days: 1)))],
-    );
     await db.applyGeneration(
       id,
       today,
       today.add(const Duration(days: 29)),
       rows: [
-        // start 在 now 之前：即使有提醒也不该被捞起
-        GeneratedInstance(title: '已开始', start: now.subtract(const Duration(hours: 1))),
-        GeneratedInstance(title: '将来', start: now.add(const Duration(hours: 1))),
+        GeneratedInstance(
+          title: '昨天',
+          start: today.subtract(const Duration(hours: 1)),
+        ),
+        GeneratedInstance(title: '今天', start: today.add(const Duration(hours: 9))),
+        GeneratedInstance(
+          title: '明天',
+          start: today.add(const Duration(days: 1, hours: 9)),
+        ),
       ],
     );
 
-    final rows = await db.upcomingRemindInstances(now);
-    expect(rows.map((i) => i.title), ['将来']);
+    final rows = await db
+        .watchInstancesBetween(today, today.add(const Duration(days: 1)))
+        .first;
+    expect(rows.map((i) => i.title), ['今天']);
   });
 }

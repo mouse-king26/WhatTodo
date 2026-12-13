@@ -656,3 +656,17 @@ String formatEstimate(int minutes) {
   if (minutes <= 120) return '$minutes 分钟';
   return '${(minutes / 60).toStringAsFixed(1)} 小时';
 }
+
+/// 精力档的短标签（分段按钮用）
+String energyLabel(EnergyLevel e) => switch (e) {
+  EnergyLevel.full => '高精力',
+  EnergyLevel.normal => '中精力',
+  EnergyLevel.low => '低精力',
+};
+
+/// 精力档图标：电量条三档，与主题色一同变化
+IconData energyIcon(EnergyLevel e) => switch (e) {
+  EnergyLevel.full => Icons.battery_full,
+  EnergyLevel.normal => Icons.battery_5_bar,
+  EnergyLevel.low => Icons.battery_1_bar,
+};

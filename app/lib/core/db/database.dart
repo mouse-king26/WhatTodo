@@ -30,8 +30,9 @@ String newId() => _uuid.v4();
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _open());
 
+  /// v2：tasks 加 systemEventId（日历镜像 DDL 事件）
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   /// 开发期数据弃保：升级即清库重建（ARCH §13）。
   /// 连库里的未知表一起 drop：v1 遗留的 task_events / timer_states 不在
@@ -231,7 +232,7 @@ class AppDatabase extends _$AppDatabase {
   Stream<List<ScheduleDef>> watchAllSchedules() => select(schedules).watch();
 
   /// 软删除：置 deletedAt 并清掉未来实例（撤销删除时重新生成；
-  /// 系统日历镜像的清理随 M3 接入）
+  /// 系统日历镜像由 CalendarMirrorSync 收敛自动清理）
   Future<void> softDeleteSchedule(String id) async {
     await transaction(() async {
       await (update(schedules)..where((s) => s.id.equals(id))).write(
@@ -320,37 +321,64 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
-  /// 设置了提醒、尚未开始的实例（提醒重算用）；
-  /// 已删除/已结束定义的未来实例在删除/生成时已清掉，无需再过滤
-  Future<List<ScheduleInstance>> upcomingRemindInstances(DateTime now) {
-    return (select(scheduleInstances)..where(
-          (i) =>
-              i.remindBeforeStartMin.isNotNull() &
-              i.start.isBiggerOrEqualValue(now),
-        ))
-        .get();
-  }
+  // ---------------- 日历镜像数据 ----------------
 
-  // ---------------- 提醒重算触发源 ----------------
-
-  /// 开了 DDL 提醒、有 DDL 且未完成的未删除任务（提醒重算用）。
-  /// 过期不过滤——查出来在 planReminders 里按提醒时刻剔除
-  Future<List<Task>> ddlReminderTasks(DateTime now) {
+  /// 有 DDL 的活跃任务（日历镜像的 DDL 点事件用）；
+  /// 完成/软删后不再期望镜像，收敛时事件自动撤掉
+  Future<List<Task>> activeTasksWithDdl() {
     return (select(tasks)..where(
           (t) =>
               t.completedAt.isNull() &
               t.deletedAt.isNull() &
-              t.remindAtDdl.equals(true) &
-              t.ddl.isNotNull() &
-              t.ddl.isBiggerOrEqualValue(now),
+              t.ddl.isNotNull(),
         ))
         .get();
   }
 
-  /// 任务表任一变动（防抖后重算提醒）
+  /// 全部实例（镜像的期望集合用）
+  Future<List<ScheduleInstance>> allInstances() {
+    return (select(scheduleInstances)
+          ..orderBy([(i) => OrderingTerm(expression: i.start)]))
+        .get();
+  }
+
+  /// 某时间窗内的实例（升序）；主页空档提示取「今天」
+  Stream<List<ScheduleInstance>> watchInstancesBetween(
+    DateTime from,
+    DateTime to,
+  ) {
+    return (select(scheduleInstances)
+          ..where((i) => i.start.isBetweenValues(from, to))
+          ..orderBy([(i) => OrderingTerm(expression: i.start)]))
+        .watch();
+  }
+
+  /// 写回实例的系统日历镜像事件 id（镜像收敛的一环）；
+  /// 事务包住 → 监听者只收到一次通知
+  Future<void> setInstanceSystemEventIds(Map<String, String> ids) =>
+      transaction(() async {
+        for (final e in ids.entries) {
+          await (update(scheduleInstances)
+                ..where((i) => i.id.equals(e.key)))
+              .write(ScheduleInstancesCompanion(systemEventId: Value(e.value)));
+        }
+      });
+
+  /// 写回任务的系统日历镜像事件 id（DDL 点事件）
+  Future<void> setTaskSystemEventIds(Map<String, String> ids) =>
+      transaction(() async {
+        for (final e in ids.entries) {
+          await (update(tasks)..where((t) => t.id.equals(e.key)))
+              .write(TasksCompanion(systemEventId: Value(e.value)));
+        }
+      });
+
+  // ---------------- 日历镜像触发源 ----------------
+
+  /// 任务表任一变动（镜像收敛防抖后触发；表单/完成/删除/编辑都走这里）
   Stream<List<Task>> watchAllTasks() => select(tasks).watch();
 
-  /// 实例表任一变动（生成/删除/跨天补一天后重算提醒）
+  /// 实例表任一变动（生成/删除/跨天补一天后触发镜像收敛）
   Stream<List<ScheduleInstance>> watchAllInstances() =>
       select(scheduleInstances).watch();
 }

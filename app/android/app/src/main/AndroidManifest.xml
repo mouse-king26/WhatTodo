@@ -1,10 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- 精确闹钟提醒(ARCHITECTURE §9)：重启后恢复已注册的提醒；
-         USE_EXACT_ALARM 让 Android 13+ 无需用户手动授权(上架商店需申报用途) -->
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
-    <!-- 系统日历镜像(§8) -->
+    <!-- 系统日历镜像与提醒(ARCHITECTURE §8/§9)：建独立分组写事件，
+         提醒由系统日历 App 到点弹出，本 App 不再自己发通知 -->
     <uses-permission android:name="android.permission.READ_CALENDAR"/>
     <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
     <application
@@ -49,20 +46,6 @@
                 <data android:mimeType="image/*"/>
             </intent-filter>
         </activity>
-        <!-- flutter_local_notifications：到点显示已注册的提醒；重启/应用更新后重新注册 -->
-        <receiver android:exported="false"
-            android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" />
-        <receiver android:exported="false"
-            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
-        <receiver android:exported="false"
-            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED"/>
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
-                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
-                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
-            </intent-filter>
-        </receiver>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

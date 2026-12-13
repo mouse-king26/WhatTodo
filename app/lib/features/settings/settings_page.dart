@@ -1,25 +1,12 @@
+import 'package:device_calendar_plus/device_calendar_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
-import '../../app/theme.dart';
 import '../../app/ui_kit.dart';
 import '../../core/llm/llm_client.dart';
-import '../../core/notification_settings.dart';
-import '../../core/notifications/notifier.dart';
 
-/// 提醒通知的自动消退档位（秒；0 = 不消退）。即时生效，不走底部保存条
-const kReminderTimeoutSecs = [30, 120, 600, 0];
-
-String reminderTimeoutLabel(int sec) => switch (sec) {
-      30 => '30 秒',
-      120 => '2 分钟',
-      600 => '10 分钟',
-      _ => '不消退',
-    };
-
-/// 设置页：分组卡片 + 底部固定保存条。主题色点选即时生效，
-/// 其余字段点保存落 prefs。
+/// 设置页：分组卡片 + 底部固定保存条。
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
 
@@ -58,8 +45,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
   late bool _autoScheduleRemind =
       ref.read(settingsProvider).asData?.value.autoScheduleRemind ?? true;
 
-  // ---- 通知权限状态（回前台重查）----
-  bool? _notifAllowed;
+  // ---- 日历权限状态（回前台重查）----
+  CalendarPermissionStatus? _calStatus;
 
   // ---- 连接检测：成功后按钮变对勾，改了任何连接字段就复原 ----
   bool _checking = false;
@@ -70,7 +57,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    Future(_refreshNotif);
+    Future(_refreshCal);
     for (final c in [_baseUrl, _apiKey, _model]) {
       c.addListener(_resetCheck);
     }
@@ -78,19 +65,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // 从系统通知设置页回来时重查
-    if (state == AppLifecycleState.resumed) Future(_refreshNotif);
+    // 从系统设置页回来时重查（授权/关日历通知都发生在离开之后）
+    if (state == AppLifecycleState.resumed) Future(_refreshCal);
   }
 
-  Future<void> _refreshNotif() async {
-    final ok = await AppNotifier.instance.notificationsAllowed();
-    if (mounted) setState(() => _notifAllowed = ok);
-  }
-
-  /// 改提醒消退档位：即时写 prefs 并重算已注册的提醒
-  Future<void> _setTimeout(int sec) async {
-    await ref.read(settingsProvider.notifier).setReminderTimeoutSec(sec);
-    await ref.read(reminderSyncProvider).sync();
+  Future<void> _refreshCal() async {
+    try {
+      final s = await DeviceCalendar.instance.hasPermissions();
+      if (mounted) setState(() => _calStatus = s);
+    } catch (_) {
+      if (mounted) setState(() => _calStatus = null);
+    }
   }
 
   void _resetCheck() {
@@ -171,21 +156,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: kPagePadding,
           children: [
-            _group(
-              context,
-              title: '外观',
-              icon: Icons.palette_outlined,
-              subtitle: '点色点立即生效',
-              children: [
-                _SeedPicker(
-                  selected:
-                      ref.watch(settingsProvider).asData?.value.themeSeed ??
-                      kDefaultThemeSeedValue,
-                  onPick: (v) =>
-                      ref.read(settingsProvider.notifier).setThemeSeed(v),
-                ),
-              ],
-            ),
             _group(
               context,
               title: 'AI 服务',
@@ -288,38 +258,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
             ),
             _group(
               context,
-              title: '提醒',
-              icon: Icons.notifications_active_outlined,
+              title: '日历',
+              icon: Icons.calendar_month_outlined,
               children: [
-                _notifPermissionRow(context),
+                _calPermissionRow(context),
                 Text(
-                  '提醒由系统闹钟触发，App 不在前台也能收到。若收不到，依次检查：\n'
-                  '① 系统设置里允许本应用通知；\n'
-                  '② 华为/EMUI：应用启动管理改为手动管理（允许自启动、关联启动、后台活动），'
-                  '并在最近任务列表里下拉加锁。',
-                  style:
-                      Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.5),
-                ),
-                Text(
-                  '在最近任务里强行划掉应用会取消已注册的闹钟（Android 限制），重新打开 App 会自动补齐。',
-                  style:
-                      Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.5),
-                ),
-                const Text('通知弹出后自动消退：'),
-                SegmentedButton<int>(
-                  key: const Key('setting_reminder_timeout'),
-                  showSelectedIcon: false,
-                  segments: [
-                    for (final s in kReminderTimeoutSecs)
-                      ButtonSegment(
-                        value: s,
-                        label: Text(reminderTimeoutLabel(s)),
-                      ),
-                  ],
-                  selected: {
-                    ref.watch(settingsProvider).asData?.value.reminderTimeoutSec ?? 30,
-                  },
-                  onSelectionChanged: (v) => _setTimeout(v.first),
+                  '日程与任务 DDL 会镜像到系统日历的独立分组「WhatTodo」，'
+                  '提醒由系统日历到点弹出，App 不自己发通知。\n'
+                  '收不到提醒时依次检查：系统日历 App 的通知权限、'
+                  'WhatTodo 分组未被隐藏。',
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(height: 1.5),
                 ),
               ],
             ),
@@ -329,18 +279,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
     );
   }
 
-  /// 通知权限状态行：Android 13+ 的 POST_NOTIFICATIONS 不申请就一条提醒都发不出去，
-  /// 用户拒过后系统不再弹框，只能从这里跳系统设置开（回来时 didChangeAppLifecycleState 重查）
-  Widget _notifPermissionRow(BuildContext context) {
+  /// 日历权限状态行：镜像与提醒的总开关（拒绝 = 两者都不工作）。
+  /// 还能弹框时先弹系统框；已拒过只能跳系统设置，回来重查
+  Widget _calPermissionRow(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final ok = _notifAllowed;
-    if (ok == null) return const SizedBox.shrink();
-    if (ok) {
+    final s = _calStatus;
+    if (s == null) return const SizedBox.shrink();
+    if (s == CalendarPermissionStatus.granted) {
       return Row(
         children: [
           Icon(Icons.check_circle_outline, size: 18, color: scheme.primary),
           const SizedBox(width: 8),
-          const Text('通知已开启'),
+          const Text('日历已授权（镜像与提醒开启）'),
         ],
       );
     }
@@ -353,7 +303,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                '通知未开启：提醒不会弹出',
+                '日历未授权：日程不镜像、提醒不会响',
                 style: TextStyle(color: scheme.error),
               ),
             ),
@@ -362,16 +312,29 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton(
-            key: const Key('open_notification_settings'),
-            onPressed: () async {
-              await openNotificationSettings();
-              await _refreshNotif();
-            },
-            child: const Text('去系统设置开启'),
+            key: const Key('open_calendar_settings'),
+            onPressed: _openCalendarSettings,
+            child: const Text('去开启'),
           ),
         ),
       ],
     );
+  }
+
+  /// 未弹过系统框先请求（还能弹）；已拒过跳系统设置。
+  /// 授权成功后立刻收敛一轮镜像
+  Future<void> _openCalendarSettings() async {
+    try {
+      if (_calStatus == CalendarPermissionStatus.notDetermined) {
+        await DeviceCalendar.instance.requestPermissions();
+      } else {
+        await DeviceCalendar.instance.openAppSettings();
+      }
+    } catch (_) {}
+    await _refreshCal();
+    if (_calStatus == CalendarPermissionStatus.granted) {
+      await ref.read(calendarMirrorSyncProvider).sync();
+    }
   }
 
   /// 一组设置：标题 + 圆角卡片，卡片内字段按固定间距排列
@@ -402,65 +365,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// 主题色色板（预设色点）：点了立即换（写 prefs 即重建 Theme，不用保存按钮）
-class _SeedPicker extends StatelessWidget {
-  const _SeedPicker({required this.selected, required this.onPick});
-  final int selected;
-  final ValueChanged<int> onPick;
-
-  @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 12,
-      runSpacing: 12,
-      children: [
-        for (final c in kThemeSeeds)
-          _SeedDot(
-            color: c,
-            selected: c.toARGB32() == selected,
-            onTap: () => onPick(c.toARGB32()),
-          ),
-      ],
-    );
-  }
-}
-
-class _SeedDot extends StatelessWidget {
-  const _SeedDot({
-    required this.color,
-    required this.selected,
-    required this.onTap,
-  });
-  final Color color;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return InkResponse(
-      key: Key('theme_seed_${color.toARGB32().toRadixString(16)}'),
-      onTap: onTap,
-      radius: 24,
-      child: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: color,
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: selected ? scheme.onSurface : Colors.transparent,
-            width: 2,
-          ),
-        ),
-        child: selected
-            ? Icon(Icons.check, size: 20, color: scheme.onPrimary)
-            : null,
       ),
     );
   }
