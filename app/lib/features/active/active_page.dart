@@ -332,7 +332,8 @@ class _TopBar extends ConsumerWidget {
           tooltip: '编辑',
           icon: const Icon(Icons.edit_outlined),
           color: scheme.onSurfaceVariant,
-          onPressed: () => showAddForm(context, ref, existingTask: task),
+          onPressed: () =>
+              showAddForm(context, ref, existingTask: task, lockTier: true),
         ),
       ],
     );

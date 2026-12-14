@@ -15,7 +15,7 @@ import 'mirror_plan.dart';
 /// 镜像事件自带日历提醒（本 App 不自己发通知，§9）：实例继承
 /// remindBeforeStartMin，DDL 事件按 remindAtDdl + lead。
 ///
-/// 触发源：任务表/实例表任一变动（500ms 防抖）、启动、回前台。
+/// 触发源：任务表/实例表/日程定义表任一变动（500ms 防抖）、启动、回前台。
 /// 写回 systemEventId 本身也动实例/任务表 → 会多跑一轮空收敛，收敛即停。
 /// 未授权时跳过（镜像与提醒都不工作）；授权后由下一轮触发补齐。
 class CalendarMirrorSync with WidgetsBindingObserver {
@@ -46,6 +46,8 @@ class CalendarMirrorSync with WidgetsBindingObserver {
     _started = true;
     _subs.add(_db.watchAllTasks().listen((_) => _kick()));
     _subs.add(_db.watchAllInstances().listen((_) => _kick()));
+    // 定义 title 也是事件内容的一部分：改了名字要重新收敛
+    _subs.add(_db.watchAllSchedules().listen((_) => _kick()));
     WidgetsBinding.instance.addObserver(this);
     sync();
   }
@@ -86,7 +88,12 @@ class CalendarMirrorSync with WidgetsBindingObserver {
       if (calId == null) return;
       final settings = await _readSettings();
       final expected = <MirrorEvent>[
-        ...instanceMirrorEvents(await _db.allInstances()),
+        ...instanceMirrorEvents(
+          await _db.allInstances(),
+          {
+            for (final d in await _db.allSchedules()) d.id: d.title,
+          },
+        ),
         ...taskDdlMirrorEvents(await _db.activeTasksWithDdl()),
       ];
       final actualIds = await _listOurEventIds(calId, expected, settings);

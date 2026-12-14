@@ -11,18 +11,23 @@ class Prompts {
 
   static String? _task;
   static String? _instance;
+  static String? _share;
 
   static String get task => _req(_task, 'task.md');
 
   static String get instance => _req(_instance, 'instance.md');
 
+  static String get share => _req(_share, 'share.md');
+
   static Future<void> load({AssetBundle? bundle}) async {
     final b = bundle ?? rootBundle;
     _task = await b.loadString('assets/prompts/task.md');
     _instance = await b.loadString('assets/prompts/instance.md');
+    _share = await b.loadString('assets/prompts/share.md');
   }
 
-  static bool get loaded => _task != null && _instance != null;
+  static bool get loaded =>
+      _task != null && _instance != null && _share != null;
 
   static String _req(String? value, String name) {
     if (value == null) {

@@ -49,6 +49,9 @@ class Tasks extends Table {
 @DataClassName('ScheduleDef')
 class Schedules extends Table {
   TextColumn get id => text()();
+
+  /// LLM 从描述提炼的短名（列表/日历/空档提示显示）；用户可在表单里手改
+  TextColumn get title => text()();
   TextColumn get description => text()();
 
   /// 开始前多少分钟提醒；null = 不提醒，0 = 开始时刻提醒
@@ -74,7 +77,6 @@ class Schedules extends Table {
 class ScheduleInstances extends Table {
   TextColumn get id => text()();
   TextColumn get scheduleId => text()();
-  TextColumn get title => text()();
   DateTimeColumn get start => dateTime()();
 
   /// 可空（没有明确结束时间的日程）

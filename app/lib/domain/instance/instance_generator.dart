@@ -3,15 +3,20 @@ import '../../core/llm/llm_client.dart';
 import '../llm_note.dart';
 import '../prompt_text.dart';
 import '../prompts.dart';
+import '../schedule_title.dart';
 
-/// 一个定义的一次生成结果
+/// 一个定义的一次生成结果：名字（定义级） + 窗口内实例
 class DefGeneration {
   const DefGeneration({
     required this.scheduleId,
+    required this.title,
     required this.ended,
     required this.instances,
   });
   final String scheduleId;
+
+  /// 模型从描述提炼的短名；空白时由 [scheduleTitleOf] 兜底
+  final String title;
   final bool ended;
   final List<GeneratedInstance> instances;
 }
@@ -109,11 +114,10 @@ Future<Map<String, DefGeneration>?> generateInstances({
     if (rawList is List) {
       for (final r in rawList) {
         if (r is! Map) continue;
-        final title = r['title'];
         final start =
             r['start'] is String ? DateTime.tryParse(r['start'] as String) : null;
-        if (title is! String || title.trim().isEmpty || start == null) {
-          logLlmFixed('实例生成.实例', r, '丢弃(缺标题或开始时间)');
+        if (start == null) {
+          logLlmFixed('实例生成.实例', r, '丢弃(缺开始时间)');
           continue;
         }
         if (start.isBefore(window.from) || !start.isBefore(hiExcl)) {
@@ -125,15 +129,19 @@ Future<Map<String, DefGeneration>?> generateInstances({
           logLlmFixed('实例生成.实例.end', end, '丢弃 end(不晚于 start $start)');
         }
         insts.add(GeneratedInstance(
-          title: title.trim(),
           start: start,
           // 模型写反结束时间时只保留开始时间
           end: end != null && end.isAfter(start) ? end : null,
         ));
       }
     }
+    final def = defs.where((d) => d.id == id).firstOrNull;
     out[id] = DefGeneration(
       scheduleId: id,
+      title: scheduleTitleOf(
+        def?.description ?? '',
+        e['title'] is String ? e['title'] as String : null,
+      ),
       ended: e['ended'] == true,
       instances: insts,
     );

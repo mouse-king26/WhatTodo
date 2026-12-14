@@ -74,13 +74,17 @@ MirrorPlan planMirror(
   return MirrorPlan(creates: creates, deletes: deletes);
 }
 
-/// 全部实例 → 期望事件：提醒提前量继承实例行（生成时从定义继承）
-List<MirrorEvent> instanceMirrorEvents(List<ScheduleInstance> instances) => [
+/// 全部实例 → 期望事件：提醒提前量继承实例行（生成时从定义继承），
+/// 事件标题取定义 title（名字属于定义，实例只有时间）
+List<MirrorEvent> instanceMirrorEvents(
+  List<ScheduleInstance> instances,
+  Map<String, String> titleOfSchedule,
+) => [
   for (final i in instances)
     MirrorEvent(
       kind: MirrorEventKind.instance,
       rowId: i.id,
-      title: i.title,
+      title: titleOfSchedule[i.scheduleId] ?? '',
       start: i.start,
       end: i.end ?? i.start,
       remindLeadMin: i.remindBeforeStartMin,

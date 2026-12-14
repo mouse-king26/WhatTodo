@@ -11,9 +11,15 @@ void main() {
   setUp(() => db = AppDatabase(NativeDatabase.memory()));
   tearDown(() => db.close());
 
-  Future<String> addDef(String id, {String desc = '每天 12:00 吃饭', int? remind}) async {
+  Future<String> addDef(
+    String id, {
+    String title = '午饭',
+    String desc = '每天 12:00 吃饭',
+    int? remind,
+  }) async {
     await db.insertSchedule(SchedulesCompanion.insert(
       id: id,
+      title: title,
       description: desc,
       remindBeforeStartMin: Value(remind),
     ));
@@ -52,7 +58,6 @@ void main() {
       target,
       rows: [
         GeneratedInstance(
-          title: '旧实例',
           start: today.add(const Duration(days: 1, hours: 12)),
         ),
       ],
@@ -66,12 +71,10 @@ void main() {
       ended: false,
       rows: [
         GeneratedInstance(
-          title: '新实例A',
           start: today.add(const Duration(days: 2, hours: 12)),
           end: today.add(const Duration(days: 2, hours: 13)),
         ),
         GeneratedInstance(
-          title: '新实例B',
           start: today.add(const Duration(days: 3, hours: 12)),
         ),
       ],
@@ -82,8 +85,10 @@ void main() {
     expect(def?.ended, isFalse);
 
     final insts = await db.watchInstancesOf(id).first;
-    expect(insts.map((i) => i.title).toSet(), {'新实例A', '新实例B'});
-    final a = insts.firstWhere((i) => i.title == '新实例A');
+    expect(insts.length, 2);
+    final a = insts.firstWhere(
+      (i) => i.start == today.add(const Duration(days: 2, hours: 12)),
+    );
     expect(a.end, isNotNull); // 生成结果带 end 落库
     expect(a.remindBeforeStartMin, 15); // 从定义继承
     expect(insts.map((i) => i.remindBeforeStartMin), everyElement(15));
@@ -96,20 +101,21 @@ void main() {
     final past = nowR.subtract(const Duration(days: 2));
     final future = nowR.add(const Duration(days: 2));
     await db.applyGeneration(id, past, future, rows: [
-      GeneratedInstance(title: '已过去', start: past),
-      GeneratedInstance(title: '未来', start: future),
+      GeneratedInstance(start: past),
+      GeneratedInstance(start: future),
     ]);
 
     await db.softDeleteSchedule(id);
 
     final insts = await db.watchInstancesOf(id).first;
-    expect(insts.map((i) => i.title), ['已过去']);
+    expect(insts.length, 1, reason: '未来实例被清、过去实例留下');
+    expect(insts.single.start.isBefore(nowR), isTrue);
     expect((await db.watchSchedules(deleted: true).first).single.id, id);
 
     await db.restoreSchedule(id);
     expect((await db.watchSchedules().first).map((s) => s.id), [id]);
     // 恢复不动实例：由调用方触发生成补未来窗口
-    expect((await db.watchInstancesOf(id).first).map((i) => i.title), ['已过去']);
+    expect((await db.watchInstancesOf(id).first).length, 1);
   });
 
   test('ended 定义再次生成后从普通列表消失（重判结束）', () async {
@@ -170,21 +176,15 @@ void main() {
       today,
       today.add(const Duration(days: 29)),
       rows: [
-        GeneratedInstance(
-          title: '昨天',
-          start: today.subtract(const Duration(hours: 1)),
-        ),
-        GeneratedInstance(title: '今天', start: today.add(const Duration(hours: 9))),
-        GeneratedInstance(
-          title: '明天',
-          start: today.add(const Duration(days: 1, hours: 9)),
-        ),
+        GeneratedInstance(start: today.subtract(const Duration(hours: 1))),
+        GeneratedInstance(start: today.add(const Duration(hours: 9))),
+        GeneratedInstance(start: today.add(const Duration(days: 1, hours: 9))),
       ],
     );
 
     final rows = await db
         .watchInstancesBetween(today, today.add(const Duration(days: 1)))
         .first;
-    expect(rows.map((i) => i.title), ['今天']);
+    expect(rows.map((i) => i.start), [today.add(const Duration(hours: 9))]);
   });
 }

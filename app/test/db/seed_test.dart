@@ -25,6 +25,7 @@ void main() {
     await db.insertSchedule(
       SchedulesCompanion.insert(
         id: newId(),
+        title: '已删除的日程',
         description: '已删除的日程',
         deletedAt: Value(DateTime.now()),
       ),

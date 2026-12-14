@@ -881,6 +881,15 @@ class $SchedulesTable extends Schedules
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
   static const VerificationMeta _descriptionMeta = const VerificationMeta(
     'description',
   );
@@ -953,6 +962,7 @@ class $SchedulesTable extends Schedules
   @override
   List<GeneratedColumn> get $columns => [
     id,
+    title,
     description,
     remindBeforeStartMin,
     ended,
@@ -976,6 +986,14 @@ class $SchedulesTable extends Schedules
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
     } else if (isInserting) {
       context.missing(_idMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
     }
     if (data.containsKey('description')) {
       context.handle(
@@ -1037,6 +1055,10 @@ class $SchedulesTable extends Schedules
         DriftSqlType.string,
         data['${effectivePrefix}id'],
       )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
       description: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}description'],
@@ -1072,6 +1094,9 @@ class $SchedulesTable extends Schedules
 
 class ScheduleDef extends DataClass implements Insertable<ScheduleDef> {
   final String id;
+
+  /// LLM 从描述提炼的短名（列表/日历/空档提示显示）；用户可在表单里手改
+  final String title;
   final String description;
 
   /// 开始前多少分钟提醒；null = 不提醒，0 = 开始时刻提醒
@@ -1088,6 +1113,7 @@ class ScheduleDef extends DataClass implements Insertable<ScheduleDef> {
   final DateTime createdAt;
   const ScheduleDef({
     required this.id,
+    required this.title,
     required this.description,
     this.remindBeforeStartMin,
     required this.ended,
@@ -1099,6 +1125,7 @@ class ScheduleDef extends DataClass implements Insertable<ScheduleDef> {
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['id'] = Variable<String>(id);
+    map['title'] = Variable<String>(title);
     map['description'] = Variable<String>(description);
     if (!nullToAbsent || remindBeforeStartMin != null) {
       map['remind_before_start_min'] = Variable<int>(remindBeforeStartMin);
@@ -1117,6 +1144,7 @@ class ScheduleDef extends DataClass implements Insertable<ScheduleDef> {
   SchedulesCompanion toCompanion(bool nullToAbsent) {
     return SchedulesCompanion(
       id: Value(id),
+      title: Value(title),
       description: Value(description),
       remindBeforeStartMin: remindBeforeStartMin == null && nullToAbsent
           ? const Value.absent()
@@ -1139,6 +1167,7 @@ class ScheduleDef extends DataClass implements Insertable<ScheduleDef> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return ScheduleDef(
       id: serializer.fromJson<String>(json['id']),
+      title: serializer.fromJson<String>(json['title']),
       description: serializer.fromJson<String>(json['description']),
       remindBeforeStartMin: serializer.fromJson<int?>(
         json['remindBeforeStartMin'],
@@ -1154,6 +1183,7 @@ class ScheduleDef extends DataClass implements Insertable<ScheduleDef> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'id': serializer.toJson<String>(id),
+      'title': serializer.toJson<String>(title),
       'description': serializer.toJson<String>(description),
       'remindBeforeStartMin': serializer.toJson<int?>(remindBeforeStartMin),
       'ended': serializer.toJson<bool>(ended),
@@ -1165,6 +1195,7 @@ class ScheduleDef extends DataClass implements Insertable<ScheduleDef> {
 
   ScheduleDef copyWith({
     String? id,
+    String? title,
     String? description,
     Value<int?> remindBeforeStartMin = const Value.absent(),
     bool? ended,
@@ -1173,6 +1204,7 @@ class ScheduleDef extends DataClass implements Insertable<ScheduleDef> {
     DateTime? createdAt,
   }) => ScheduleDef(
     id: id ?? this.id,
+    title: title ?? this.title,
     description: description ?? this.description,
     remindBeforeStartMin: remindBeforeStartMin.present
         ? remindBeforeStartMin.value
@@ -1187,6 +1219,7 @@ class ScheduleDef extends DataClass implements Insertable<ScheduleDef> {
   ScheduleDef copyWithCompanion(SchedulesCompanion data) {
     return ScheduleDef(
       id: data.id.present ? data.id.value : this.id,
+      title: data.title.present ? data.title.value : this.title,
       description: data.description.present
           ? data.description.value
           : this.description,
@@ -1206,6 +1239,7 @@ class ScheduleDef extends DataClass implements Insertable<ScheduleDef> {
   String toString() {
     return (StringBuffer('ScheduleDef(')
           ..write('id: $id, ')
+          ..write('title: $title, ')
           ..write('description: $description, ')
           ..write('remindBeforeStartMin: $remindBeforeStartMin, ')
           ..write('ended: $ended, ')
@@ -1219,6 +1253,7 @@ class ScheduleDef extends DataClass implements Insertable<ScheduleDef> {
   @override
   int get hashCode => Object.hash(
     id,
+    title,
     description,
     remindBeforeStartMin,
     ended,
@@ -1231,6 +1266,7 @@ class ScheduleDef extends DataClass implements Insertable<ScheduleDef> {
       identical(this, other) ||
       (other is ScheduleDef &&
           other.id == this.id &&
+          other.title == this.title &&
           other.description == this.description &&
           other.remindBeforeStartMin == this.remindBeforeStartMin &&
           other.ended == this.ended &&
@@ -1241,6 +1277,7 @@ class ScheduleDef extends DataClass implements Insertable<ScheduleDef> {
 
 class SchedulesCompanion extends UpdateCompanion<ScheduleDef> {
   final Value<String> id;
+  final Value<String> title;
   final Value<String> description;
   final Value<int?> remindBeforeStartMin;
   final Value<bool> ended;
@@ -1250,6 +1287,7 @@ class SchedulesCompanion extends UpdateCompanion<ScheduleDef> {
   final Value<int> rowid;
   const SchedulesCompanion({
     this.id = const Value.absent(),
+    this.title = const Value.absent(),
     this.description = const Value.absent(),
     this.remindBeforeStartMin = const Value.absent(),
     this.ended = const Value.absent(),
@@ -1260,6 +1298,7 @@ class SchedulesCompanion extends UpdateCompanion<ScheduleDef> {
   });
   SchedulesCompanion.insert({
     required String id,
+    required String title,
     required String description,
     this.remindBeforeStartMin = const Value.absent(),
     this.ended = const Value.absent(),
@@ -1268,9 +1307,11 @@ class SchedulesCompanion extends UpdateCompanion<ScheduleDef> {
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
+       title = Value(title),
        description = Value(description);
   static Insertable<ScheduleDef> custom({
     Expression<String>? id,
+    Expression<String>? title,
     Expression<String>? description,
     Expression<int>? remindBeforeStartMin,
     Expression<bool>? ended,
@@ -1281,6 +1322,7 @@ class SchedulesCompanion extends UpdateCompanion<ScheduleDef> {
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
+      if (title != null) 'title': title,
       if (description != null) 'description': description,
       if (remindBeforeStartMin != null)
         'remind_before_start_min': remindBeforeStartMin,
@@ -1294,6 +1336,7 @@ class SchedulesCompanion extends UpdateCompanion<ScheduleDef> {
 
   SchedulesCompanion copyWith({
     Value<String>? id,
+    Value<String>? title,
     Value<String>? description,
     Value<int?>? remindBeforeStartMin,
     Value<bool>? ended,
@@ -1304,6 +1347,7 @@ class SchedulesCompanion extends UpdateCompanion<ScheduleDef> {
   }) {
     return SchedulesCompanion(
       id: id ?? this.id,
+      title: title ?? this.title,
       description: description ?? this.description,
       remindBeforeStartMin: remindBeforeStartMin ?? this.remindBeforeStartMin,
       ended: ended ?? this.ended,
@@ -1319,6 +1363,9 @@ class SchedulesCompanion extends UpdateCompanion<ScheduleDef> {
     final map = <String, Expression>{};
     if (id.present) {
       map['id'] = Variable<String>(id.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
     }
     if (description.present) {
       map['description'] = Variable<String>(description.value);
@@ -1350,6 +1397,7 @@ class SchedulesCompanion extends UpdateCompanion<ScheduleDef> {
   String toString() {
     return (StringBuffer('SchedulesCompanion(')
           ..write('id: $id, ')
+          ..write('title: $title, ')
           ..write('description: $description, ')
           ..write('remindBeforeStartMin: $remindBeforeStartMin, ')
           ..write('ended: $ended, ')
@@ -1383,15 +1431,6 @@ class $ScheduleInstancesTable extends ScheduleInstances
   @override
   late final GeneratedColumn<String> scheduleId = GeneratedColumn<String>(
     'schedule_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _titleMeta = const VerificationMeta('title');
-  @override
-  late final GeneratedColumn<String> title = GeneratedColumn<String>(
-    'title',
     aliasedName,
     false,
     type: DriftSqlType.string,
@@ -1440,7 +1479,6 @@ class $ScheduleInstancesTable extends ScheduleInstances
   List<GeneratedColumn> get $columns => [
     id,
     scheduleId,
-    title,
     start,
     end,
     remindBeforeStartMin,
@@ -1470,14 +1508,6 @@ class $ScheduleInstancesTable extends ScheduleInstances
       );
     } else if (isInserting) {
       context.missing(_scheduleIdMeta);
-    }
-    if (data.containsKey('title')) {
-      context.handle(
-        _titleMeta,
-        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_titleMeta);
     }
     if (data.containsKey('start')) {
       context.handle(
@@ -1528,10 +1558,6 @@ class $ScheduleInstancesTable extends ScheduleInstances
         DriftSqlType.string,
         data['${effectivePrefix}schedule_id'],
       )!,
-      title: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}title'],
-      )!,
       start: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}start'],
@@ -1561,7 +1587,6 @@ class ScheduleInstance extends DataClass
     implements Insertable<ScheduleInstance> {
   final String id;
   final String scheduleId;
-  final String title;
   final DateTime start;
 
   /// 可空（没有明确结束时间的日程）
@@ -1575,7 +1600,6 @@ class ScheduleInstance extends DataClass
   const ScheduleInstance({
     required this.id,
     required this.scheduleId,
-    required this.title,
     required this.start,
     this.end,
     this.remindBeforeStartMin,
@@ -1586,7 +1610,6 @@ class ScheduleInstance extends DataClass
     final map = <String, Expression>{};
     map['id'] = Variable<String>(id);
     map['schedule_id'] = Variable<String>(scheduleId);
-    map['title'] = Variable<String>(title);
     map['start'] = Variable<DateTime>(start);
     if (!nullToAbsent || end != null) {
       map['end'] = Variable<DateTime>(end);
@@ -1604,7 +1627,6 @@ class ScheduleInstance extends DataClass
     return ScheduleInstancesCompanion(
       id: Value(id),
       scheduleId: Value(scheduleId),
-      title: Value(title),
       start: Value(start),
       end: end == null && nullToAbsent ? const Value.absent() : Value(end),
       remindBeforeStartMin: remindBeforeStartMin == null && nullToAbsent
@@ -1624,7 +1646,6 @@ class ScheduleInstance extends DataClass
     return ScheduleInstance(
       id: serializer.fromJson<String>(json['id']),
       scheduleId: serializer.fromJson<String>(json['scheduleId']),
-      title: serializer.fromJson<String>(json['title']),
       start: serializer.fromJson<DateTime>(json['start']),
       end: serializer.fromJson<DateTime?>(json['end']),
       remindBeforeStartMin: serializer.fromJson<int?>(
@@ -1639,7 +1660,6 @@ class ScheduleInstance extends DataClass
     return <String, dynamic>{
       'id': serializer.toJson<String>(id),
       'scheduleId': serializer.toJson<String>(scheduleId),
-      'title': serializer.toJson<String>(title),
       'start': serializer.toJson<DateTime>(start),
       'end': serializer.toJson<DateTime?>(end),
       'remindBeforeStartMin': serializer.toJson<int?>(remindBeforeStartMin),
@@ -1650,7 +1670,6 @@ class ScheduleInstance extends DataClass
   ScheduleInstance copyWith({
     String? id,
     String? scheduleId,
-    String? title,
     DateTime? start,
     Value<DateTime?> end = const Value.absent(),
     Value<int?> remindBeforeStartMin = const Value.absent(),
@@ -1658,7 +1677,6 @@ class ScheduleInstance extends DataClass
   }) => ScheduleInstance(
     id: id ?? this.id,
     scheduleId: scheduleId ?? this.scheduleId,
-    title: title ?? this.title,
     start: start ?? this.start,
     end: end.present ? end.value : this.end,
     remindBeforeStartMin: remindBeforeStartMin.present
@@ -1674,7 +1692,6 @@ class ScheduleInstance extends DataClass
       scheduleId: data.scheduleId.present
           ? data.scheduleId.value
           : this.scheduleId,
-      title: data.title.present ? data.title.value : this.title,
       start: data.start.present ? data.start.value : this.start,
       end: data.end.present ? data.end.value : this.end,
       remindBeforeStartMin: data.remindBeforeStartMin.present
@@ -1691,7 +1708,6 @@ class ScheduleInstance extends DataClass
     return (StringBuffer('ScheduleInstance(')
           ..write('id: $id, ')
           ..write('scheduleId: $scheduleId, ')
-          ..write('title: $title, ')
           ..write('start: $start, ')
           ..write('end: $end, ')
           ..write('remindBeforeStartMin: $remindBeforeStartMin, ')
@@ -1704,7 +1720,6 @@ class ScheduleInstance extends DataClass
   int get hashCode => Object.hash(
     id,
     scheduleId,
-    title,
     start,
     end,
     remindBeforeStartMin,
@@ -1716,7 +1731,6 @@ class ScheduleInstance extends DataClass
       (other is ScheduleInstance &&
           other.id == this.id &&
           other.scheduleId == this.scheduleId &&
-          other.title == this.title &&
           other.start == this.start &&
           other.end == this.end &&
           other.remindBeforeStartMin == this.remindBeforeStartMin &&
@@ -1726,7 +1740,6 @@ class ScheduleInstance extends DataClass
 class ScheduleInstancesCompanion extends UpdateCompanion<ScheduleInstance> {
   final Value<String> id;
   final Value<String> scheduleId;
-  final Value<String> title;
   final Value<DateTime> start;
   final Value<DateTime?> end;
   final Value<int?> remindBeforeStartMin;
@@ -1735,7 +1748,6 @@ class ScheduleInstancesCompanion extends UpdateCompanion<ScheduleInstance> {
   const ScheduleInstancesCompanion({
     this.id = const Value.absent(),
     this.scheduleId = const Value.absent(),
-    this.title = const Value.absent(),
     this.start = const Value.absent(),
     this.end = const Value.absent(),
     this.remindBeforeStartMin = const Value.absent(),
@@ -1745,7 +1757,6 @@ class ScheduleInstancesCompanion extends UpdateCompanion<ScheduleInstance> {
   ScheduleInstancesCompanion.insert({
     required String id,
     required String scheduleId,
-    required String title,
     required DateTime start,
     this.end = const Value.absent(),
     this.remindBeforeStartMin = const Value.absent(),
@@ -1753,12 +1764,10 @@ class ScheduleInstancesCompanion extends UpdateCompanion<ScheduleInstance> {
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        scheduleId = Value(scheduleId),
-       title = Value(title),
        start = Value(start);
   static Insertable<ScheduleInstance> custom({
     Expression<String>? id,
     Expression<String>? scheduleId,
-    Expression<String>? title,
     Expression<DateTime>? start,
     Expression<DateTime>? end,
     Expression<int>? remindBeforeStartMin,
@@ -1768,7 +1777,6 @@ class ScheduleInstancesCompanion extends UpdateCompanion<ScheduleInstance> {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (scheduleId != null) 'schedule_id': scheduleId,
-      if (title != null) 'title': title,
       if (start != null) 'start': start,
       if (end != null) 'end': end,
       if (remindBeforeStartMin != null)
@@ -1781,7 +1789,6 @@ class ScheduleInstancesCompanion extends UpdateCompanion<ScheduleInstance> {
   ScheduleInstancesCompanion copyWith({
     Value<String>? id,
     Value<String>? scheduleId,
-    Value<String>? title,
     Value<DateTime>? start,
     Value<DateTime?>? end,
     Value<int?>? remindBeforeStartMin,
@@ -1791,7 +1798,6 @@ class ScheduleInstancesCompanion extends UpdateCompanion<ScheduleInstance> {
     return ScheduleInstancesCompanion(
       id: id ?? this.id,
       scheduleId: scheduleId ?? this.scheduleId,
-      title: title ?? this.title,
       start: start ?? this.start,
       end: end ?? this.end,
       remindBeforeStartMin: remindBeforeStartMin ?? this.remindBeforeStartMin,
@@ -1808,9 +1814,6 @@ class ScheduleInstancesCompanion extends UpdateCompanion<ScheduleInstance> {
     }
     if (scheduleId.present) {
       map['schedule_id'] = Variable<String>(scheduleId.value);
-    }
-    if (title.present) {
-      map['title'] = Variable<String>(title.value);
     }
     if (start.present) {
       map['start'] = Variable<DateTime>(start.value);
@@ -1837,7 +1840,6 @@ class ScheduleInstancesCompanion extends UpdateCompanion<ScheduleInstance> {
     return (StringBuffer('ScheduleInstancesCompanion(')
           ..write('id: $id, ')
           ..write('scheduleId: $scheduleId, ')
-          ..write('title: $title, ')
           ..write('start: $start, ')
           ..write('end: $end, ')
           ..write('remindBeforeStartMin: $remindBeforeStartMin, ')
@@ -3521,6 +3523,7 @@ typedef $$TasksTableProcessedTableManager =
     >;
 typedef $$SchedulesTableCreateCompanionBuilder = SchedulesCompanion Function({
   required String id,
+  required String title,
   required String description,
   Value<int?> remindBeforeStartMin,
   Value<bool> ended,
@@ -3531,6 +3534,7 @@ typedef $$SchedulesTableCreateCompanionBuilder = SchedulesCompanion Function({
 });
 typedef $$SchedulesTableUpdateCompanionBuilder = SchedulesCompanion Function({
   Value<String> id,
+  Value<String> title,
   Value<String> description,
   Value<int?> remindBeforeStartMin,
   Value<bool> ended,
@@ -3551,6 +3555,11 @@ class $$SchedulesTableFilterComposer
   });
   ColumnFilters<String> get id => $composableBuilder(
     column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3599,6 +3608,11 @@ class $$SchedulesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get description => $composableBuilder(
     column: $table.description,
     builder: (column) => ColumnOrderings(column),
@@ -3641,6 +3655,9 @@ class $$SchedulesTableAnnotationComposer
   });
   GeneratedColumn<String> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
 
   GeneratedColumn<String> get description => $composableBuilder(
     column: $table.description,
@@ -3699,6 +3716,7 @@ class $$SchedulesTableTableManager
           updateCompanionCallback:
               ({
                 Value<String> id = const Value.absent(),
+                Value<String> title = const Value.absent(),
                 Value<String> description = const Value.absent(),
                 Value<int?> remindBeforeStartMin = const Value.absent(),
                 Value<bool> ended = const Value.absent(),
@@ -3708,6 +3726,7 @@ class $$SchedulesTableTableManager
                 Value<int> rowid = const Value.absent(),
               }) => SchedulesCompanion(
                 id: id,
+                title: title,
                 description: description,
                 remindBeforeStartMin: remindBeforeStartMin,
                 ended: ended,
@@ -3719,6 +3738,7 @@ class $$SchedulesTableTableManager
           createCompanionCallback:
               ({
                 required String id,
+                required String title,
                 required String description,
                 Value<int?> remindBeforeStartMin = const Value.absent(),
                 Value<bool> ended = const Value.absent(),
@@ -3728,6 +3748,7 @@ class $$SchedulesTableTableManager
                 Value<int> rowid = const Value.absent(),
               }) => SchedulesCompanion.insert(
                 id: id,
+                title: title,
                 description: description,
                 remindBeforeStartMin: remindBeforeStartMin,
                 ended: ended,
@@ -3774,7 +3795,6 @@ typedef $$ScheduleInstancesTableCreateCompanionBuilder =
     ScheduleInstancesCompanion Function({
       required String id,
       required String scheduleId,
-      required String title,
       required DateTime start,
       Value<DateTime?> end,
       Value<int?> remindBeforeStartMin,
@@ -3785,7 +3805,6 @@ typedef $$ScheduleInstancesTableUpdateCompanionBuilder =
     ScheduleInstancesCompanion Function({
       Value<String> id,
       Value<String> scheduleId,
-      Value<String> title,
       Value<DateTime> start,
       Value<DateTime?> end,
       Value<int?> remindBeforeStartMin,
@@ -3809,11 +3828,6 @@ class $$ScheduleInstancesTableFilterComposer
 
   ColumnFilters<String> get scheduleId => $composableBuilder(
     column: $table.scheduleId,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get title => $composableBuilder(
-    column: $table.title,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3857,11 +3871,6 @@ class $$ScheduleInstancesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get title => $composableBuilder(
-    column: $table.title,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   ColumnOrderings<DateTime> get start => $composableBuilder(
     column: $table.start,
     builder: (column) => ColumnOrderings(column),
@@ -3899,9 +3908,6 @@ class $$ScheduleInstancesTableAnnotationComposer
     column: $table.scheduleId,
     builder: (column) => column,
   );
-
-  GeneratedColumn<String> get title =>
-      $composableBuilder(column: $table.title, builder: (column) => column);
 
   GeneratedColumn<DateTime> get start =>
       $composableBuilder(column: $table.start, builder: (column) => column);
@@ -3962,7 +3968,6 @@ class $$ScheduleInstancesTableTableManager
               ({
                 Value<String> id = const Value.absent(),
                 Value<String> scheduleId = const Value.absent(),
-                Value<String> title = const Value.absent(),
                 Value<DateTime> start = const Value.absent(),
                 Value<DateTime?> end = const Value.absent(),
                 Value<int?> remindBeforeStartMin = const Value.absent(),
@@ -3971,7 +3976,6 @@ class $$ScheduleInstancesTableTableManager
               }) => ScheduleInstancesCompanion(
                 id: id,
                 scheduleId: scheduleId,
-                title: title,
                 start: start,
                 end: end,
                 remindBeforeStartMin: remindBeforeStartMin,
@@ -3982,7 +3986,6 @@ class $$ScheduleInstancesTableTableManager
               ({
                 required String id,
                 required String scheduleId,
-                required String title,
                 required DateTime start,
                 Value<DateTime?> end = const Value.absent(),
                 Value<int?> remindBeforeStartMin = const Value.absent(),
@@ -3991,7 +3994,6 @@ class $$ScheduleInstancesTableTableManager
               }) => ScheduleInstancesCompanion.insert(
                 id: id,
                 scheduleId: scheduleId,
-                title: title,
                 start: start,
                 end: end,
                 remindBeforeStartMin: remindBeforeStartMin,

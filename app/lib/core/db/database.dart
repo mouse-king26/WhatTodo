@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
@@ -33,9 +34,9 @@ const String kActiveStateId = 'current';
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _open());
 
-  /// v2：tasks 加 systemEventId（日历镜像 DDL 事件）
+  /// v3：schedules 加 title（名字属于定义），schedule_instances 去 title
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   /// 开发期数据弃保：升级即清库重建（ARCH §13）。
   /// 连库里的未知表一起 drop：v1 遗留的 task_events / timer_states 不在
@@ -340,7 +341,8 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// 应用一次 LLM 生成结果：删该定义 windowStart 之后的旧实例、插入新实例、
-  /// 更新 generatedUntil 与 ended；事务保证原子性。
+  /// 更新 generatedUntil 与 ended；事务保证原子性。名字属于定义，这里不碰
+  /// （每日补窗口不得覆盖用户手改的 title）。
   /// 提醒提前量取定义**当前**的值，生成时继承到实例上
   Future<void> applyGeneration(
     String defId,
@@ -349,6 +351,7 @@ class AppDatabase extends _$AppDatabase {
     bool ended = false,
     required List<GeneratedInstance> rows,
   }) async {
+    // 名字只在表单保存时写（含解析结果），生成轮次不改
     await transaction(() async {
       await (delete(scheduleInstances)..where(
             (i) =>
@@ -365,7 +368,6 @@ class AppDatabase extends _$AppDatabase {
               ScheduleInstancesCompanion.insert(
                 id: newId(),
                 scheduleId: defId,
-                title: r.title,
                 start: r.start,
                 end: Value(r.end),
                 remindBeforeStartMin: Value(remind),
@@ -381,6 +383,12 @@ class AppDatabase extends _$AppDatabase {
       );
     });
   }
+
+  /// 定义改了提醒：已生成实例继承的提前量跟着改（名字与时间不动，不调 LLM）
+  Future<void> setInstancesRemind(String scheduleId, int? remind) =>
+      (update(scheduleInstances)
+            ..where((i) => i.scheduleId.equals(scheduleId)))
+          .write(ScheduleInstancesCompanion(remindBeforeStartMin: Value(remind)));
 
   Stream<List<ScheduleInstance>> watchInstancesOf(String scheduleId) {
     return (select(scheduleInstances)
@@ -455,6 +463,61 @@ class AppDatabase extends _$AppDatabase {
         }
       });
 
+  // ---------------- 分享暂存（§10） ----------------
+
+  /// 收到分享先同步落盘再解析：处理中途被杀也不会丢
+  Future<void> insertPendingShare({
+    required String id,
+    String? rawText,
+    List<String> imagePaths = const [],
+  }) {
+    return into(pendingShares).insert(
+      PendingSharesCompanion.insert(
+        id: id,
+        receivedAt: Value(DateTime.now()),
+        rawText: Value(rawText),
+        imagePaths: Value(imagePaths.isEmpty ? null : jsonEncode(imagePaths)),
+      ),
+    );
+  }
+
+  /// 上次没处理完的分享（启动时重新解析并重新打开快捷表单）。
+  /// 不叫 pendingShares：那会撞上生成的同名表访问器
+  Future<List<PendingShare>> unfinishedShares() {
+    return (select(
+      pendingShares,
+    )..orderBy([(p) => OrderingTerm(expression: p.receivedAt)])).get();
+  }
+
+  Future<void> setPendingParsed(String id, String? parsedJson) {
+    return (update(pendingShares)..where((p) => p.id.equals(id))).write(
+      PendingSharesCompanion(parsed: Value(parsedJson)),
+    );
+  }
+
+  /// 确认/取消落库后删行：行在 = 未完成
+  Future<void> deletePendingShare(String id) {
+    return (delete(pendingShares)..where((p) => p.id.equals(id))).go();
+  }
+
+  /// 分享落库用的固定 id（§10）：由 pending 行 id 推得。表单落库后才删行，
+  /// 中间被杀时重开会再弹一次表单——用同 id 落库，不会建出第二条
+  String shareTaskId(String shareId) => 'share_${shareId}_task';
+
+  String shareScheduleId(String shareId) => 'share_${shareId}_schedule';
+
+  /// 这份分享之前是不是已经落过库（任务或日程任一存在）
+  Future<bool> shareResolved(String shareId) async {
+    final task = await (select(tasks)
+          ..where((t) => t.id.equals(shareTaskId(shareId))))
+        .getSingleOrNull();
+    if (task != null) return true;
+    final schedule = await (select(schedules)
+          ..where((s) => s.id.equals(shareScheduleId(shareId))))
+        .getSingleOrNull();
+    return schedule != null;
+  }
+
   // ---------------- 日历镜像触发源 ----------------
 
   /// 任务表任一变动（镜像收敛防抖后触发；表单/完成/删除/编辑都走这里）
@@ -474,14 +537,9 @@ LazyDatabase _open() {
   });
 }
 
-/// LLM 生成的一条实例（落库前的纯数据）
+/// LLM 生成的一条实例（落库前的纯数据）：名字属于定义，实例只有时间
 class GeneratedInstance {
-  const GeneratedInstance({
-    required this.title,
-    required this.start,
-    this.end,
-  });
-  final String title;
+  const GeneratedInstance({required this.start, this.end});
   final DateTime start;
   final DateTime? end;
 }

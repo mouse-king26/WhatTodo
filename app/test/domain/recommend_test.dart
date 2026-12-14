@@ -185,11 +185,10 @@ void main() {
       expect(minutesUntilNextInstance(const [], now), isNull);
     });
 
-    test('nextInstanceToday 返回实例本身（主页要显示标题）', () {
+    test('nextInstanceToday 返回实例本身', () {
       ScheduleInstance inst(String id, DateTime start) => ScheduleInstance(
         id: id,
         scheduleId: 's1',
-        title: id,
         start: start,
       );
       final list = [

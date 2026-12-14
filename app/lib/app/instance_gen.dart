@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/db/database.dart';
 import '../domain/instance/instance_generator.dart';
+import '../domain/schedule_title.dart';
 import 'providers.dart';
 
 /// 某个定义已落库的实例(按 start 升序)：日程表单没刷新预览时展示
@@ -119,6 +120,7 @@ class InstanceGenNotifier extends Notifier<InstanceGenState> {
     final target = today.add(Duration(days: settings.instanceCacheDays - 1));
     final draft = ScheduleDef(
       id: 'draft',
+      title: scheduleTitleOf(description, null),
       description: description,
       remindBeforeStartMin: remind,
       ended: false,

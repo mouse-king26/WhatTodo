@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/instance_gen.dart';
 import '../../app/providers.dart';
 import '../../core/db/database.dart';
 import '../../domain/recommend/recommend.dart';
@@ -59,6 +60,14 @@ final todayInstancesProvider = StreamProvider<List<ScheduleInstance>>((ref) {
   final start = DateTime(now.year, now.month, now.day);
   final end = start.add(const Duration(days: 1));
   return ref.watch(dbProvider).watchInstancesBetween(start, end);
+});
+
+/// 日程定义 id → 名字（空档提示与日程卡片显示名字；实例只有时间）
+final scheduleTitleMapProvider = Provider<Map<String, String>>((ref) {
+  final defs = ref.watch(allScheduleDefsProvider).asData?.value;
+  return {
+    for (final d in defs ?? const <ScheduleDef>[]) d.id: d.title,
+  };
 });
 
 /// 跳过队列（§6.3）：内存态，App 重启清空

@@ -127,6 +127,7 @@ class _GapHint extends ConsumerWidget {
         const <ScheduleInstance>[];
     final now = DateTime.now();
     final next = nextInstanceToday(instances, now);
+    final titles = ref.watch(scheduleTitleMapProvider);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     return Container(
@@ -158,7 +159,7 @@ class _GapHint extends ConsumerWidget {
                         ),
                       ),
                       TextSpan(
-                        text: next.title,
+                        text: titles[next.scheduleId] ?? '',
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
@@ -266,7 +267,8 @@ class _RecommendHeader extends ConsumerWidget {
   }
 }
 
-/// 单张推荐卡：左侧色条 = tier（DDL 临期加深）；琐事右侧直接勾选完成
+/// 单张推荐卡：左侧色条 = tier（DDL 临期加深）；琐事右侧直接勾选完成；
+/// 长按卡片直接进编辑表单（不用绕到任务列表）
 class _RecommendCard extends ConsumerWidget {
   const _RecommendCard({required this.task});
   final Task task;
@@ -283,6 +285,7 @@ class _RecommendCard extends ConsumerWidget {
       onTap: task.tier == Tier.chore
           ? null
           : () => enterFocus(context, ref, task.id),
+      onLongPress: () => showAddForm(context, ref, existingTask: task),
       child: Row(
         children: [
           Expanded(

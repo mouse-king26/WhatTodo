@@ -26,6 +26,7 @@ class SurfaceCard extends StatelessWidget {
     super.key,
     required this.child,
     this.onTap,
+    this.onLongPress,
     this.padding = const EdgeInsets.all(14),
     this.accent,
     this.dim = false,
@@ -33,6 +34,7 @@ class SurfaceCard extends StatelessWidget {
 
   final Widget child;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final EdgeInsets padding;
   final Color? accent;
   final bool dim;
@@ -52,6 +54,7 @@ class SurfaceCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Stack(
           children: [
             Padding(padding: contentPadding, child: child),

@@ -37,9 +37,10 @@ class _FakeClient extends LlmClient {
       'results': [
         {
           'id': id,
+          'title': '新描述',
           'ended': false,
           'instances': [
-            {'title': '新描述实例', 'start': '${day}T12:00', 'end': null},
+            {'start': '${day}T12:00', 'end': null},
           ],
         },
       ],
@@ -72,7 +73,8 @@ void main() {
 
     // 旧状态：描述已编辑为新描述、但 generatedUntil/实例还是旧的
     await db.insertSchedule(
-        SchedulesCompanion.insert(id: 'sch1', description: '新描述'));
+        SchedulesCompanion.insert(
+        id: 'sch1', title: '旧名字', description: '新描述'));
     final today = dayStart(DateTime.now());
     final target = today.add(const Duration(days: 29));
     await db.applyGeneration(
@@ -82,9 +84,7 @@ void main() {
       ended: false,
       rows: [
         GeneratedInstance(
-            title: '旧描述实例',
-            start: today.add(const Duration(days: 1, hours: 12)),
-            end: null),
+            start: today.add(const Duration(days: 1, hours: 12)), end: null),
       ],
     );
 
@@ -105,8 +105,8 @@ void main() {
     final def = await _def(db, 'sch1');
     expect(def.generatedUntil, isNotNull);
     final insts = await db.watchInstancesOf('sch1').first;
-    expect(insts.map((i) => i.title), ['新描述实例'],
-        reason: '旧描述实例应被窗口内全量替换');
+    expect(insts.length, 1, reason: '旧描述实例应被窗口内全量替换');
+    expect(def.title, '旧名字', reason: '生成轮次不改定义名字（用户可能手改过）');
     expect(await _pending(db), isFalse, reason: '生成完了 → 待办消失');
   });
 
@@ -115,9 +115,11 @@ void main() {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     await db.insertSchedule(
-        SchedulesCompanion.insert(id: 'sch1', description: '午饭'));
+        SchedulesCompanion.insert(
+        id: 'sch1', title: '午饭', description: '午饭'));
     await db.insertSchedule(
-        SchedulesCompanion.insert(id: 'sch2', description: '晚饭'));
+        SchedulesCompanion.insert(
+        id: 'sch2', title: '晚饭', description: '晚饭'));
 
     final c = _container(db, _FakeClient('sch2', failOn: 'sch1'));
     // sch1 生成失败
@@ -139,7 +141,8 @@ void main() {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     await db.insertSchedule(
-        SchedulesCompanion.insert(id: 'sch1', description: '午饭'));
+        SchedulesCompanion.insert(
+        id: 'sch1', title: '午饭', description: '午饭'));
 
     final client = _FakeClient('sch1');
     final c = _container(db, client);
@@ -165,7 +168,8 @@ void main() {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     await db.insertSchedule(
-        SchedulesCompanion.insert(id: 'sch1', description: '午饭'));
+        SchedulesCompanion.insert(
+        id: 'sch1', title: '午饭', description: '午饭'));
 
     final client = _GateClient();
     final c = _container(db, client);
@@ -188,9 +192,11 @@ void main() {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     await db.insertSchedule(
-        SchedulesCompanion.insert(id: 'sch1', description: '午饭'));
+        SchedulesCompanion.insert(
+        id: 'sch1', title: '午饭', description: '午饭'));
     await db.insertSchedule(
-        SchedulesCompanion.insert(id: 'sch2', description: '晚饭'));
+        SchedulesCompanion.insert(
+        id: 'sch2', title: '晚饭', description: '晚饭'));
 
     final client = _GateClient();
     final c = _container(db, client);
@@ -213,6 +219,7 @@ void main() {
 
     ScheduleDef def(String id, DateTime? until) => ScheduleDef(
           id: id,
+          title: 'x',
           description: 'x',
           remindBeforeStartMin: null,
           ended: false,
@@ -248,6 +255,7 @@ void main() {
     final defs = [
       ScheduleDef(
           id: 'a',
+          title: 'x',
           description: 'x',
           remindBeforeStartMin: null,
           ended: false,
@@ -256,6 +264,7 @@ void main() {
           deletedAt: null),
       ScheduleDef(
           id: 'b',
+          title: 'y',
           description: 'y',
           remindBeforeStartMin: null,
           ended: false,
@@ -275,10 +284,10 @@ void main() {
           'id': 'a',
           'ended': false,
           'instances': [
-            {'title': '窗口内', 'start': '2026-11-21T12:00', 'end': '2026-11-21T13:00'},
-            {'title': '窗口外', 'start': '2026-12-25T12:00'}, // 超出 30 天
-            {'start': '2026-11-22T12:00'}, // 缺 title
-            {'title': 'end 反了', 'start': '2026-11-23T12:00', 'end': '2026-11-23T11:00'},
+            {'start': '2026-11-21T12:00', 'end': '2026-11-21T13:00'},
+            {'start': '2026-12-25T12:00'}, // 超出 30 天
+            {'title': '缺开始时间'},
+            {'start': '2026-11-23T12:00', 'end': '2026-11-23T11:00'},
           ],
         },
         {'id': 'b', 'ended': true, 'instances': []},
@@ -286,16 +295,13 @@ void main() {
     });
     final res2 = await generateInstances(client: okClient, defs: defs, plan: plan);
     expect(res2, isNotNull);
-    expect(res2!['a']!.instances.map((i) => i.title), ['窗口内', 'end 反了']);
-    expect(
-      res2['a']!.instances.singleWhere((i) => i.title == '窗口内').end,
-      DateTime(2026, 11, 21, 13),
-    );
+    expect(res2!['a']!.instances.map((i) => i.start), [
+      DateTime(2026, 11, 21, 12),
+      DateTime(2026, 11, 23, 12),
+    ]);
+    expect(res2['a']!.instances.first.end, DateTime(2026, 11, 21, 13));
     // end 反了的那条：实例保留，end 丢弃
-    expect(
-      res2['a']!.instances.singleWhere((i) => i.title == 'end 反了').end,
-      isNull,
-    );
+    expect(res2['a']!.instances.last.end, isNull);
     expect(res2['b']!.ended, isTrue, reason: 'b 判定结束');
   });
 }
@@ -329,9 +335,10 @@ class _GateClient extends LlmClient {
         for (final i in [id, ?id2])
           {
             'id': i,
+            'title': '实例',
             'ended': false,
             'instances': [
-              {'title': '实例', 'start': '${day}T12:00', 'end': null},
+              {'start': '${day}T12:00', 'end': null},
             ],
           },
       ],

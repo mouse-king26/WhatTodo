@@ -11,6 +11,8 @@ import 'app/router.dart';
 import 'core/db/seed.dart';
 import 'domain/entities/enums.dart';
 import 'domain/prompts.dart';
+import 'features/form/add_form.dart';
+import 'features/share/share_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -40,6 +42,8 @@ Future<void> main() async {
   _watchInstanceWindow(container);
   // 日历镜像（§8）：启动先收敛一轮，之后任务/实例变动与回前台各触发一次
   container.read(calendarMirrorSyncProvider);
+  // 分享收录（§10）：先恢复上次没处理完的分享，再订阅系统分享
+  unawaited(container.read(shareProvider.notifier).start());
   runApp(
     UncontrolledProviderScope(container: container, child: const WhatTodoApp()),
   );
@@ -54,11 +58,54 @@ void _watchInstanceWindow(ProviderContainer container) {
   });
 }
 
-class WhatTodoApp extends ConsumerWidget {
+class WhatTodoApp extends ConsumerStatefulWidget {
   const WhatTodoApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<WhatTodoApp> createState() => _WhatTodoAppState();
+}
+
+class _WhatTodoAppState extends ConsumerState<WhatTodoApp> {
+  /// 快捷表单同一时刻只开一个：后面的分享排队，前一份关掉后再接上
+  bool _shareFormOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // 冷启动恢复出来的分享（启动时库里有行）不进状态变更，得主动看一下
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowShareForm());
+  }
+
+  /// 分享快捷表单（§10）：队列里的第一份分享弹出确认入口。
+  /// 表单自己负责落库，这里只删 pending 行并给一条轻提示
+  Future<void> _maybeShowShareForm() async {
+    if (_shareFormOpen) return;
+    final ctx = rootNavigatorKey.currentContext;
+    if (ctx == null) return;
+    final req = ref.read(shareProvider).head;
+    if (req == null) return;
+    _shareFormOpen = true;
+    final outcome = await showAddForm(ctx, ref, share: req);
+    _shareFormOpen = false;
+    await ref.read(shareProvider.notifier).finish(req.id);
+    if (!mounted || outcome == null) return;
+    final text = switch (outcome) {
+      ShareOutcome.task => '已建立任务',
+      ShareOutcome.schedule => '已建立日程',
+      ShareOutcome.unparsed => '解析失败，已存入任务列表，编辑后可重新解析',
+      ShareOutcome.discarded => '已丢弃分享',
+      ShareOutcome.duplicate => '这份分享之前已经建好了',
+    };
+    _messenger.currentState?.showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<ShareState>(shareProvider, (_, next) {
+      if (next.requests.isNotEmpty) _maybeShowShareForm();
+    });
     // 精力档决定全局主题色（§11）：切档即整棵树换肤
     final energy = ref.watch(
       settingsProvider.select((s) => s.asData?.value.energyLevel),
@@ -66,6 +113,7 @@ class WhatTodoApp extends ConsumerWidget {
     return MaterialApp.router(
       title: 'WhatTodo',
       debugShowCheckedModeBanner: false,
+      scaffoldMessengerKey: _messenger,
       theme: buildTheme(energySeed(energy ?? EnergyLevel.normal)),
       routerConfig: ref.watch(routerProvider),
     );
