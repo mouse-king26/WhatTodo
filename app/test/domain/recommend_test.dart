@@ -153,12 +153,14 @@ void main() {
       final next = recommend(tasks, ctx(skipped: {'a', 'b'}));
       expect(next.items, isEmpty);
       expect(next.exhausted, isTrue);
+      expect(next.poolEmpty, isFalse);
     });
 
-    test('候选池为空 → exhausted（界面提示录入而非重置）', () {
+    test('候选池为空 → poolEmpty（界面提示录入而非重置）', () {
       final r = recommend(const [], ctx());
       expect(r.items, isEmpty);
       expect(r.exhausted, isTrue);
+      expect(r.poolEmpty, isTrue);
     });
   });
 

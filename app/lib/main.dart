@@ -4,6 +4,7 @@ import 'package:device_calendar_plus/device_calendar_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'app/focus.dart';
 import 'app/instance_gen.dart';
 import 'app/providers.dart';
 import 'app/router.dart';
@@ -24,6 +25,10 @@ Future<void> main() async {
   }
   // 首启播种默认日程（吃饭/睡觉），与普通日程同表同待遇
   await seedDefaultSchedules(db);
+  // 现场保持（§7.1）：上次没有结算的聚焦任务，冷启动直达 Active 页
+  if (await db.restoreFocus() != null) {
+    container.read(initialLocationProvider.notifier).set(kActiveRoute);
+  }
   // 日历权限（§8）：首启问一次(系统只弹一次)，拒绝过走设置页「日历」分组
   // 引导。授权与否不阻塞启动；未授权时镜像与提醒不工作，授权后回前台收敛
   unawaited(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/focus.dart';
 import '../../app/instance_gen.dart';
 import '../../app/providers.dart';
 import '../../app/theme.dart';
@@ -12,7 +13,7 @@ import '../form/add_form.dart';
 import 'home_providers.dart';
 
 /// 主页（§6/§11）：顶部空档提示 + 精力三档 + 3 张推荐卡 + 换一批。
-/// 琐事卡片直接勾选完成；任务/项目卡片点击进 Active（M5 接入，暂不响应）。
+/// 琐事卡片直接勾选完成；任务/项目卡片点击进 Active 聚焦页。
 class HomePage extends ConsumerWidget {
   const HomePage({super.key});
 
@@ -67,7 +68,7 @@ class HomePage extends ConsumerWidget {
                 _RecommendHeader(result: result),
                 const SizedBox(height: 10),
                 if (result.items.isEmpty)
-                  _EmptyRecommend(exhausted: result.exhausted)
+                  _EmptyRecommend(result: result)
                 else
                   for (final t in result.items) ...[
                     _RecommendCard(task: t),
@@ -231,7 +232,10 @@ class _RecommendHeader extends ConsumerWidget {
           ),
         ),
         const Spacer(),
-        if (result.exhausted || skipped.isNotEmpty)
+        // 候选池本来就空：换一批/重置都没有意义，不给按钮
+        if (result.poolEmpty)
+          const SizedBox.shrink()
+        else if (result.exhausted || skipped.isNotEmpty)
           TextButton.icon(
             key: const Key('btn_reset_recommend'),
             onPressed: () => ref.read(skippedProvider.notifier).reset(),
@@ -262,7 +266,7 @@ class _RecommendHeader extends ConsumerWidget {
   }
 }
 
-/// 单张推荐卡：左侧色条 = tier + DDL 紧急；琐事右侧直接勾选完成
+/// 单张推荐卡：左侧色条 = tier（DDL 临期加深）；琐事右侧直接勾选完成
 class _RecommendCard extends ConsumerWidget {
   const _RecommendCard({required this.task});
   final Task task;
@@ -275,6 +279,10 @@ class _RecommendCard extends ConsumerWidget {
       key: ValueKey('recommend_${task.id}'),
       accent: cardColor(task),
       padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
+      // 任务/项目点卡片进入 Active（琐事只在卡片上勾完）
+      onTap: task.tier == Tier.chore
+          ? null
+          : () => enterFocus(context, ref, task.id),
       child: Row(
         children: [
           Expanded(
@@ -306,18 +314,13 @@ class _RecommendCard extends ConsumerWidget {
                   runSpacing: 6,
                   children: [
                     MetaChip(
-                      label: tierLabel(task.tier),
-                      color: tierColor(task.tier),
-                    ),
-                    MetaChip(
-                      label: '强度 ${intensityLabel(task.intensity)}',
+                      label: intensityLabel(task.intensity),
+                      icon: intensityIcon(task.intensity),
                       color: intensityColor(task.intensity),
                     ),
                     if (task.estimateMinutes != null)
                       MetaChip(
-                        label:
-                            (task.tier == Tier.project ? '投入块 ' : '预计 ') +
-                            formatEstimate(task.estimateMinutes!),
+                        label: formatEstimate(task.estimateMinutes!),
                         icon: Icons.hourglass_bottom,
                       ),
                     if (task.ddl != null)
@@ -349,14 +352,14 @@ class _RecommendCard extends ConsumerWidget {
   }
 }
 
-/// 推荐区空态：全跳过 → 提示重置；本来就没任务 → 引导录入
+/// 推荐区空态：本来就没任务 → 引导录入；本轮全跳过 → 提示重置
 class _EmptyRecommend extends ConsumerWidget {
-  const _EmptyRecommend({required this.exhausted});
-  final bool exhausted;
+  const _EmptyRecommend({required this.result});
+  final RecommendResult result;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!exhausted) {
+    if (result.poolEmpty) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 40),
         child: EmptyHint(

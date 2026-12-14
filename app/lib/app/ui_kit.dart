@@ -576,10 +576,18 @@ String tierLabel(Tier t) => switch (t) {
   Tier.project => '项目',
 };
 
+/// 强度标签：文字只留低/中/高，视觉靠图标 + 颜色（与沙漏同一套单色图标）
 String intensityLabel(Intensity i) => switch (i) {
   Intensity.low => '低',
   Intensity.medium => '中',
   Intensity.high => '高',
+};
+
+/// 强度图标：单色字形，颜色取 intensityColor
+IconData intensityIcon(Intensity i) => switch (i) {
+  Intensity.low => Icons.eco_outlined,
+  Intensity.medium => Icons.bolt,
+  Intensity.high => Icons.local_fire_department,
 };
 
 /// DDL 提醒的提前量档位（分钟）：任务表单下拉的唯一来源。

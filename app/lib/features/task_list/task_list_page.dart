@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../app/focus.dart';
 import '../../app/providers.dart';
 import '../../app/theme.dart';
 import '../../app/ui_kit.dart';
@@ -24,8 +25,8 @@ final deletedTasksProvider = StreamProvider<List<Task>>((ref) {
   return ref.watch(dbProvider).watchDeletedTasks();
 });
 
-/// 任务列表（ARCH §11）：活跃任务，点条目进编辑表单。
-/// 「直接开始」入口随 M5 Active 页接入。
+/// 任务列表（ARCH §11）：活跃任务按属性分组（项目 / 任务 / 琐事），点条目进
+/// 编辑表单；任务/项目可「开始」进 Active 聚焦页（琐事只在卡片上勾完）。
 class TaskListPage extends ConsumerWidget {
   const TaskListPage({super.key});
 
@@ -58,49 +59,144 @@ class TaskListPage extends ConsumerWidget {
       body: tasks.when(
         loading: () => const LoadingPlaceholder(),
         error: (e, _) => ErrorPlaceholder(error: e),
-        data: (items) => FlowList<Task>(
-          items: items,
-          idOf: (t) => t.id,
+        data: (items) => FlowList<_Row>(
+          items: _groupByTier(items),
+          idOf: (r) => r.key,
           padding:
               kPagePadding.add(const EdgeInsets.only(bottom: kFabClearance)),
           emptyBuilder: (_) => const EmptyHint(
             text: '还没有任务，点 + 录入',
             icon: Icons.inbox_outlined,
           ),
-          itemBuilder: (context, t) => _TaskCard(
-            key: ValueKey('task_${t.id}'),
-            task: t,
-            onTap: () => showAddForm(context, ref, existingTask: t),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // 琐事/任务用对勾直接完成；项目走「结项」（同一列 completedAt）
-                CircleAction(
-                  key: Key('task_complete_${t.id}'),
-                  icon: t.tier == Tier.project
-                      ? Icons.outlined_flag
-                      : Icons.check,
-                  tooltip: t.tier == Tier.project ? '结项' : '完成',
-                  color: kStartColor,
-                  onPressed: () => ref.read(dbProvider).completeTask(t.id),
-                ),
-                CircleAction(
-                  key: Key('task_delete_${t.id}'),
-                  icon: Icons.delete_outline,
-                  tooltip: '删除',
-                  color: Theme.of(context).colorScheme.error,
-                  onPressed: () => ref.read(dbProvider).softDeleteTask(t.id),
-                ),
-              ],
+          itemBuilder: (context, row) => switch (row) {
+            _GroupRow(:final tier, :final count) => _GroupHeader(
+              key: ValueKey('group_${tier.name}'),
+              tier: tier,
+              count: count,
             ),
-          ),
+            _TaskRow(:final task) => _TaskCard(
+              key: ValueKey('task_${task.id}'),
+              task: task,
+              onTap: () => showAddForm(context, ref, existingTask: task),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // 任务/项目可进 Active 聚焦页；琐事没有聚焦这一步
+                  if (task.tier != Tier.chore)
+                    CircleAction(
+                      key: Key('task_start_${task.id}'),
+                      icon: Icons.play_arrow,
+                      tooltip: '开始',
+                      onPressed: () => enterFocus(context, ref, task.id),
+                    ),
+                  // 琐事/任务用对勾直接完成；项目走「结项」（同一列 completedAt）
+                  CircleAction(
+                    key: Key('task_complete_${task.id}'),
+                    icon: task.tier == Tier.project
+                        ? Icons.outlined_flag
+                        : Icons.check,
+                    tooltip: task.tier == Tier.project ? '结项' : '完成',
+                    color: kStartColor,
+                    onPressed: () => ref.read(dbProvider).completeTask(task.id),
+                  ),
+                  CircleAction(
+                    key: Key('task_delete_${task.id}'),
+                    icon: Icons.delete_outline,
+                    tooltip: '删除',
+                    color: Theme.of(context).colorScheme.error,
+                    onPressed: () => ref.read(dbProvider).softDeleteTask(task.id),
+                  ),
+                ],
+              ),
+            ),
+          },
         ),
       ),
     );
   }
 }
 
-/// 任务卡片：左侧色条 = tier + DDL 紧急，属性用小标签展示
+/// 列表里的一行：分组小标题或任务卡片（同一棵树里做增删动画）
+sealed class _Row {
+  const _Row();
+  String get key;
+}
+
+class _GroupRow extends _Row {
+  const _GroupRow(this.tier, this.count);
+  final Tier tier;
+  final int count;
+  @override
+  String get key => 'group_${tier.name}';
+}
+
+class _TaskRow extends _Row {
+  const _TaskRow(this.task);
+  final Task task;
+  @override
+  String get key => 'task_${task.id}';
+}
+
+/// 按属性分组（重→轻：项目 / 任务 / 琐事），组内保持创建序，空组不出标题
+List<_Row> _groupByTier(List<Task> tasks) {
+  final rows = <_Row>[];
+  for (final tier in const [Tier.project, Tier.task, Tier.chore]) {
+    final group = [
+      for (final t in tasks)
+        if (t.tier == tier) t,
+    ];
+    if (group.isEmpty) continue;
+    rows.add(_GroupRow(tier, group.length));
+    rows.addAll(group.map(_TaskRow.new));
+  }
+  return rows;
+}
+
+/// 分组小标题：色点（同卡片色条）+ 属性名 + 条数
+class _GroupHeader extends StatelessWidget {
+  const _GroupHeader({super.key, required this.tier, required this.count});
+
+  final Tier tier;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 6, 2, 0),
+      child: Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: tierColor(tier),
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            tierLabel(tier),
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            '$count',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 任务卡片：左侧色条 = tier（DDL 临期加深），属性用小标签展示
 class _TaskCard extends StatelessWidget {
   const _TaskCard({
     super.key,
@@ -136,31 +232,14 @@ class _TaskCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 级别标签（琐事/任务/项目）跟在标题前面，一眼分清轻重
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: MetaChip(
-                        label: tierLabel(task.tier),
-                        color: tierColor(task.tier),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        task.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color:
-                              dim ? theme.colorScheme.onSurfaceVariant : null,
-                        ),
-                      ),
-                    ),
-                  ],
+                Text(
+                  task.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: dim ? theme.colorScheme.onSurfaceVariant : null,
+                  ),
                 ),
                 const SizedBox(height: 7),
                 Wrap(
@@ -188,13 +267,13 @@ class _TaskCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return [
       MetaChip(
-        label: '强度 ${intensityLabel(task.intensity)}',
+        label: intensityLabel(task.intensity),
+        icon: intensityIcon(task.intensity),
         color: intensityColor(task.intensity),
       ),
       if (task.estimateMinutes != null)
         MetaChip(
-          label: (task.tier == Tier.project ? '投入块 ' : '预计 ') +
-              formatEstimate(task.estimateMinutes!),
+          label: formatEstimate(task.estimateMinutes!),
           icon: Icons.hourglass_bottom,
         ),
       if (task.ddl != null) _ddlChip(scheme),

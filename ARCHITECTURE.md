@@ -261,14 +261,16 @@ Active 聚焦页结算的产物，能量账单与项目累计的记账单位。
 
 ### 7.1 聚焦态生命周期
 
-- **进入**：首页点击任务或项目卡片 → `active_state` 写入 (taskId, startedAt = now)。
-- **现场保持**：任何途径打开 App，发现 `active_state` 有行 → 直达该任务的 Active 页。界面：标题、描述、静态锚点「开始于 HH:MM」、底部结算组件、「先放一放」入口。
-- **先放一放**：删 `active_state` 行（即回推荐池），不记时长。
-- 进程被杀后重开：按 `active_state` 行恢复现场，startedAt 以落库时刻为准，跨度照常参与异常判定。
+- **进入**：主页任务/项目卡片点击、任务列表播放按钮 → `active_state` 写入 (taskId, startedAt = now)，再 `push` 到 `/active`。琐事没有聚焦这一步。
+- **现场保持**：`main` 启动时查 `active_state`，有行就把路由落点设为 `/active`。界面：浅主题色底（比主页深几档），左上 × 先放一放、右上编辑，上半是任务档案（徽章行 + 标题 + 描述 + 「开始于 HH:MM · 已 X 分钟」），下半部分正中一个实心主题色结算圆钮。
+- **先放一放**：顶部 × 或宽限期内按返回键 → 删 `active_state` 行（即回推荐池），不记时长，`go('/')` 回主页。
+- **编辑**：右上按钮打开同一个编辑表单（`showAddForm(existingTask:)`），保存后流刷新当场更新，聚焦不变。
+- **返回键**：由 `PopScope` 拦下，进页 30 秒内（`kEscapeGrace`）等同先放一放，之后不响应。
+- 进程被杀后重开：按 `active_state` 行恢复现场，startedAt 以落库时刻为准，跨度照常参与异常判定。聚焦行在但其任务不存在/已完成/已删除时，启动时清行落主页。
 
 ### 7.2 双模式步进结算器
 
-点击「完成任务」（任务）或「记录推进」（项目）时，先按异常判定切换结算模式：
+结算圆钮不直接点击生效：按住充能约 0.6 秒（`kChargeDuration` 625ms，曲线 `easeOutCubic` 先快后慢；停止时圆钮比外圈小一圈，按住则向外涨到贴外环，同时间隔递减的 `lightImpact` 轻震）→ 充满时 `heavyImpact`、面板展开，圆钮再用同曲线缩回（250ms）。提前松手也缩回。异常判定在**展开面板这一刻**做（模式定了就不再重判）：
 
 **异常/遗忘判定（满足任一即触发）**：
 
@@ -279,6 +281,10 @@ Active 聚焦页结算的产物，能量账单与项目累计的记账单位。
 
 - **正常模式**：基准值 = `floor_to_5min(now - startedAt)`，提供 `-10m / -30m / -1h` 三个减法按钮（可连点，最低至 0m），实时显示最终确认用时。
 - **异常追认模式**：基准值归零（0m），提供 `+10m / +30m / +1h` 三个加法按钮（可连点累加），实时显示最终确认用时。
+
+确认允许 0 分钟（异常模式的默认值就是「其实没干什么」）。项目在 Active 页只能「记录推进」，结项仍走任务列表。
+
+面板是 `Stack` 里的内联抽屉（`SettlementPanel`，高 = 半屏），从底部中心缩放 + 上滑 + 淡入展开（“从圆钮长出来”），点遮罩或取消反向收回；不是 `showModalBottomSheet`，故收起动效与圆钮位置对得上。
 
 ### 7.3 落库（同事务）
 
@@ -342,10 +348,10 @@ LLM 不可用时表单上方红色横幅引导去设置 API，已填内容保留
 
 **固定竖屏**（Manifest `android:screenOrientation="portrait"`）。
 
-- **主页**：顶部空档提示（两行：「下一日程：标题」加粗 + 「还有 X 小时」，四舍五入到 0.5h，不足 15 分钟写「不到 15 分钟」；今日无后续则写「今日没有更多日程」）、精力三档切换（带电量图标）、3 张推荐卡片、推荐区标题行右侧「换一批」/「重置」。琐事卡片直接勾选完成；任务/项目卡片点击进入 Active。
-- **Active 聚焦页**：标题、描述、锚点「开始于 HH:MM」、底部步进结算器、「先放一放」低调退出入口。结算组件按双模式渲染减法/加法按钮组与实时确认用时。
+- **主页**：顶部空档提示（两行：「下一日程：标题」加粗 + 「还有 X 小时」，四舍五入到 0.5h，不足 15 分钟写「不到 15 分钟」；今日无后续则写「今日没有更多日程」）、精力三档切换（带电量图标）、3 张推荐卡片、推荐区标题行右侧「换一批」/「重置」。琐事卡片直接勾选完成；任务/项目卡片点击进入 Active。卡片不标「琐事/任务/项目」文字，属性看左侧色条颜色。
+- **Active 聚焦页**：无 AppBar，背景 = 白混 45% 主色的浅主题色（**比主页底色深几档**，状态栏图标仍为深色）。左上 ×（先放一放）、右上编辑；徽章行（性质 / 强度带图标 / 单次投入 / DDL）、主标题、灰色描述、「开始于 HH:MM · 已 X 分钟」；下半部分空白正中一个实心主色大圆钮「结算」（白字）+ 一圈主色 25% 透明轮廓，按住约 0.6 秒充能（圆钮涨到外圈 + 渐强轻震）后展开半屏结算抽屉（抽屉仍用浅色 surface）：模式说明 + 大号确认用时 + 三个步进按钮 + 取消/确认。
 - **添加表单**：描述 + 刷新解析按钮 + 结构化字段（标题/级别/强度/预计耗时，DDL 可手改）；顶部胶囊分段按钮切换任务/日程（两段共用同一个描述字段，切换不丢已输入内容）；不强制解析；error 禁确认、warning 展示。日程表单：描述 + 提醒设置 + 刷新 + 未来 `instanceCacheDays` 天实例预览（实例列表固定高度、独立滚动）；不提供结构化时间手动填写。分享快捷表单是同一个表单带分享内容打开，底部两按钮「取消丢弃 / 确认建立」。
-- **任务列表**：活跃任务（含直接开始，每条提供「删除」软删）；「已完成」入口（含琐事完结与项目结项）；「已删除」入口（软删恢复）；项目条目提供「结项」。
+- **任务列表**：活跃任务按属性分组展示，小标题 = 色点（同卡片色条）+ 属性名 + 条数（项目 → 任务 → 琐事，空组不出标题），组内按创建序；每条提供「开始」（非琐事）与「删除」软删；「已完成」入口（含琐事完结与项目结项）；「已删除」入口（软删恢复）；项目条目提供「结项」。卡片上不标属性文字，只靠左侧色条。
 - **日程列表**：普通列表不含已删除/已结束；「已删除日程」入口（恢复定义并重新生成实例）；「已结束日程」入口（可编辑，编辑后重判是否结束）。
 - **复盘页**：能量账单 = 按日聚合 Σ(强度权重 × 有效分钟)；今日清理琐事数；每日状态打卡（顺畅/一般/很累）。强度权重为常量表。
 - **设置页**：分组卡片（AI 服务 / 解析 / 日历），保存键固定在底部条；LLM 配置（baseUrl / apiKey / model）、自定义解析提示词、日历权限状态行（未授权时引导请求/跳系统设置）；数据导出（复制 SQLite 文件到用户可见位置）。
@@ -357,7 +363,7 @@ Material 3 清新浅色主题；页面底色由种子色派生浅调，控件取
 不做自动化集成测试；自动化侧只做纯函数单测（`flutter test`），UI 与整机行为由用户在真机上手动验收，助手不模拟 UI 操作（不 `input tap`、不盲点坐标）。
 
 1. **单元测试**（纯函数，`flutter test`）：推荐漏斗（保底占位/打分/跳过队列/空档）、结算异常判定与步进基准、日程实例窗口规划、LLM JSON 解析容错、日历镜像收敛（期望集合 × 实际 id 的建删、提醒提前量、DDL 点事件）、分享幂等键。测与当前时间有关的 DAO 行为时用相对真实墙钟的日期：固定年月日的测试数据会随时间推移变成「过去」，软删清未来实例这类查询的结果就变了。
-2. **助手侧诊断手段**：`flutter analyze`、`adb logcat` 定位崩溃、直查库与 prefs（`adb exec-out run-as dev.whattodo.app cat app_flutter/…sqlite`）。**大改完成即构建并装机**：`flutter build apk --debug` 后 `adb install -r`（无设备/失败只提示，不阻塞）；之后的小修不跑 build/install/测试，累计到下一次大改再装机。
+2. **助手侧诊断手段**：`flutter analyze`、`flutter test`（含假数据的临时 widget 测试，用完删；不算验收）、`adb logcat` 定位崩溃、**只读**直查库与 prefs（`adb exec-out run-as dev.whattodo.app cat app_flutter/…sqlite`）。**边界：助手不改设备数据、不注入数据库行、不截图、不输入点击，不把任何设备侧观察当验收依据**——设备上看到的一切由用户判定。**大改完成即构建并装机**：`flutter build apk --debug` 后 `adb install -r`（无设备/失败只提示，不阻塞）；之后的小修不跑 build/install/测试，累计到下一次大改再装机。
 3. **真机验收**：每个里程碑收尾时，助手产出验收清单（改了什么、应该看到什么、怎么算通过），用户按清单在真机执行。
 4. **手机**：Huawei Mate 20 Pro（Android 10，EMUI）与三星新机（Android 16）；`tools/` 下封装 adb 常用操作。模拟“覆盖安装”只能 `adb install -r`；`pm clear` 会连 shared_prefs 一起清掉（v1 设置键不保留），不要用它模拟升级。
 
@@ -366,6 +372,7 @@ Material 3 清新浅色主题；页面底色由种子色派生浅调，控件取
 - **版本与发布**：版本号真源是根目录 `VERSION`，与 `app/pubspec.yaml` 同步，合并到 main 打 `v<版本>` 标签。正式签名密钥（`key.properties` + `whattodo-release.jks`）gitignore 不入库，离线备份。发行包不带 LLM key（`dist.sh` 硬校验签名与包内无 API_Key 内容；自测包由 `deploy.sh` 以 `--dart-define=LLM_API_KEY` 注入根目录 `API_Key`，gitignore）。
 - **同包名覆盖安装**：v2 与 v1 同 applicationId，`install -r` 互相覆盖；签名一致才能覆盖，否则需先卸载（卸载即清 v1 数据）。
 - **drift**：DateTime 列存秒级整数（表默认 `strftime('%s')`），手工注入测试数据用秒，写毫秒会变成 year 58840。改表后重跑 `dart run build_runner build` 并 bump `schemaVersion`；schema 定基线前迁移用 `destructiveFallback`。drift 的 `watch()` 写库 Future 完成后会先发一次仍含旧数据的过期结果，几十毫秒后新流才发正确结果——刚写完别按流结果决策，判定抽纯函数或直查。单测里依赖库流的 provider 拿不到数据（watch 不发射），判定抽成纯函数测。widget 测试里不要直接 `await` drift 查询（fake async 不推进、永久挂住），包 `tester.runAsync(...)`。
+- **StreamProvider 首帧是 AsyncLoading**：`asData?.value == null` 同时意味着「真的没数据」和「还没发射」，拿它做「现场不存在 → 踢回主页」这类分支，会把刚进页的首帧误判掉。必须先看 `hasValue` 再判 null。另外这类「进入即读现状」的 provider 要 `autoDispose`：页面卸载后 provider 仍抱旧值，下次进入首帧会把旧值当现状（旧值 null → 刚推进的页立刻被踢回）——表现为“要点两次才能进”。
 - **adb / Git Bash**：查库备份用 `adb exec-out run-as dev.whattodo.app cat app_flutter/…sqlite`（必须 exec-out，`adb shell cat` 的换行转换会弄坏库）；Git Bash 需 `export MSYS_NO_PATHCONV=1`（否则 `/data` 被转成本地盘路径），此时本地侧路径用 `$(cygpath -w …)`；`/tmp` 是虚拟路径，Python 代码内部写 `/tmp/...` 会被解析成当前盘符根目录。
 - **Kotlin 增量编译（Windows）**：`device_calendar_plus_android` 开增量编译会在 Windows 上报 `Could not close incremental caches in …/caches-jvm/jvm/kotlin: class-fq-name-to-source.tab…` 而构建失败，`android/gradle.properties` 里 `kotlin.incremental=false` 后正常。
 - **并发会话**：共用 SDK 的 startup lock 与 pub cache（`Waiting for another flutter command…`），互卡时等对方跑完，不 kill `flutter_tester.exe`；Gradle daemon 内存紧张会 JVM crash，`gradlew --stop` 后临时降 `-Xmx` 再 build；偶发 `assembleRelease` 报 `Gradle build daemon has been stopped` 是别的会话跑了 `--stop`，重跑即可。

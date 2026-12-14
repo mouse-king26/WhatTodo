@@ -79,13 +79,20 @@ class RecommendContext {
 
 /// 一次推荐的产物
 class RecommendResult {
-  const RecommendResult({required this.items, required this.exhausted});
+  const RecommendResult({
+    required this.items,
+    required this.exhausted,
+    required this.poolEmpty,
+  });
 
   /// 本轮要展示的条目（≤ 3）
   final List<Task> items;
 
   /// 候选池已被跳过队列轮空：界面提示「重置」
   final bool exhausted;
+
+  /// 候选池本身就是空的（一条待办都没有）：界面引导去录入，不是重置
+  final bool poolEmpty;
 }
 
 /// 每个精力档偏好的强度档（越靠前越合拍）
@@ -204,7 +211,11 @@ RecommendResult recommend(List<Task> pool, RecommendContext ctx) {
     picked.addAll(rest.take(kRecommendSlots - picked.length));
   }
 
-  return RecommendResult(items: picked, exhausted: available.isEmpty);
+  return RecommendResult(
+    items: picked,
+    exhausted: available.isEmpty,
+    poolEmpty: pool.isEmpty,
+  );
 }
 
 /// 今日剩余可用时间窗口（分钟）：now → 今日内最近的实例开始时刻；

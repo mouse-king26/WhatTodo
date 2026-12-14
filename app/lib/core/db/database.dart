@@ -16,6 +16,9 @@ const _uuid = Uuid();
 
 String newId() => _uuid.v4();
 
+/// 单行内部表（active_state / daily_checkins）的固定主键
+const String kActiveStateId = 'current';
+
 @DriftDatabase(
   tables: [
     Tasks,
@@ -149,10 +152,18 @@ class AppDatabase extends _$AppDatabase {
         .watch();
   }
 
-  /// 软删除：置 deletedAt（删除聚焦中的任务先清 active_state，M5 接）
-  Future<void> softDeleteTask(String id) =>
-      (update(tasks)..where((t) => t.id.equals(id)))
+  /// 软删除：置 deletedAt；删的正是聚焦中的任务时，同事务清掉 active_state
+  /// （不记时长，ARCH §4「删除」）
+  Future<void> softDeleteTask(String id) async {
+    await transaction(() async {
+      await (update(tasks)..where((t) => t.id.equals(id)))
           .write(TasksCompanion(deletedAt: Value(DateTime.now())));
+      await (delete(activeStates)..where(
+            (a) => a.id.equals(kActiveStateId) & a.taskId.equals(id),
+          ))
+          .go();
+    });
+  }
 
   /// 恢复软删除：清 deletedAt，完成与否由 completedAt 照旧派生
   Future<void> restoreTask(String id) =>
@@ -192,6 +203,77 @@ class AppDatabase extends _$AppDatabase {
       out[r.taskId] = (out[r.taskId] ?? 0) + r.effectiveMinutes;
     }
     return out;
+  }
+
+  // ---------------- 聚焦与结算 ----------------
+
+  Future<Task?> taskById(String id) =>
+      (select(tasks)..where((t) => t.id.equals(id))).getSingleOrNull();
+
+  Stream<Task?> watchTask(String id) =>
+      (select(tasks)..where((t) => t.id.equals(id))).watchSingleOrNull();
+
+  Stream<ActiveState?> watchActiveState() =>
+      (select(activeStates)..where((a) => a.id.equals(kActiveStateId)))
+          .watchSingleOrNull();
+
+  Future<ActiveState?> activeStateRow() =>
+      (select(activeStates)..where((a) => a.id.equals(kActiveStateId)))
+          .getSingleOrNull();
+
+  /// 进入聚焦（ARCH §7.1）：写单行 active_state。已在聚焦别的任务时直接改写
+  /// 现场（startedAt 以本次为准）
+  Future<void> startFocus(String taskId) =>
+      into(activeStates).insertOnConflictUpdate(
+        ActiveStatesCompanion.insert(
+          id: kActiveStateId,
+          taskId: taskId,
+          startedAt: DateTime.now(),
+        ),
+      );
+
+  /// 先放一放：删行回推荐池，不记时长
+  Future<void> clearFocus() =>
+      (delete(activeStates)..where((a) => a.id.equals(kActiveStateId))).go();
+
+  /// 冷启动恢复现场（§7.1）：聚焦行在但其任务已失效（不存在/已完成/已删除）
+  /// 时清掉该行并返回 null
+  Future<({ActiveState state, Task task})?> restoreFocus() async {
+    final row = await activeStateRow();
+    if (row == null) return null;
+    final task = await taskById(row.taskId);
+    if (task == null || task.completedAt != null || task.deletedAt != null) {
+      await clearFocus();
+      return null;
+    }
+    return (state: row, task: task);
+  }
+
+  /// 结算落库（§7.3，同事务）：写流水 → 任务完成 / 项目刷新最近推进 →
+  /// 清聚焦行。endedAt = startedAt + effectiveMinutes（账面区间，不存墙钟）
+  Future<void> settleFocus({
+    required Task task,
+    required DateTime startedAt,
+    required int effectiveMinutes,
+  }) async {
+    final now = DateTime.now();
+    await transaction(() async {
+      await into(settlements).insert(
+        SettlementsCompanion.insert(
+          id: newId(),
+          taskId: task.id,
+          startedAt: startedAt,
+          endedAt: startedAt.add(Duration(minutes: effectiveMinutes)),
+          effectiveMinutes: effectiveMinutes,
+        ),
+      );
+      await (update(tasks)..where((t) => t.id.equals(task.id))).write(
+        task.tier == Tier.project
+            ? TasksCompanion(lastAdvancedAt: Value(now))
+            : TasksCompanion(completedAt: Value(now)),
+      );
+      await clearFocus();
+    });
   }
 
   // ---------------- 日程定义与实例 ----------------

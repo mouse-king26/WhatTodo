@@ -551,6 +551,7 @@ class _AddFormState extends ConsumerState<_AddForm> {
               for (final i in Intensity.values)
                 ButtonSegment(
                   value: i,
+                  icon: Icon(intensityIcon(i), size: 16),
                   label: Text(
                     intensityLabel(i),
                     key: Key('intensity_${i.name}'),
