@@ -14,6 +14,9 @@ Color energySeed(EnergyLevel e) => switch (e) {
 /// 无处取档时的兜底
 const Color kDefaultThemeSeed = Color(0xFF4F8FD4);
 
+/// 日程色（绿，与系统日历镜像分组同色）：日程表单面板的主题色
+const Color kScheduleSeed = Color(0xFF5FB49C);
+
 /// Material 3 清新浅色主题：底色取种子极浅调，控件取自 colorScheme
 ThemeData buildTheme([Color seed = kDefaultThemeSeed]) {
   final bg = Color.lerp(Colors.white, seed, 0.10)!;

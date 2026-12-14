@@ -30,7 +30,7 @@ void main() {
     expect((await db.taskById(id))!.completedAt, isNull);
   });
 
-  test('任务结算：写流水（账面区间）+ 置完成 + 清聚焦行', () async {
+  test('任务「完成」：写流水 + 置完成 + 刷新推进 + 清聚焦行', () async {
     final id = await add('交作业');
     await db.startFocus(id);
     final startedAt = (await db.activeStateRow())!.startedAt;
@@ -39,17 +39,40 @@ void main() {
       task: (await db.taskById(id))!,
       startedAt: startedAt,
       effectiveMinutes: 25,
+      complete: true,
     );
 
     expect(await db.activeStateRow(), isNull);
     final task = (await db.taskById(id))!;
     expect(task.completedAt, isNotNull);
+    // 撤销完成后「今天」tag 靠它：完结同样刷新推进时刻
+    expect(task.lastAdvancedAt, isNotNull);
     expect(await db.spentMinutesOf([id]), {id: 25});
 
     final row = (await db.select(db.settlements).get()).single;
     expect(row.startedAt, startedAt);
     expect(row.endedAt, startedAt.add(const Duration(minutes: 25)));
     expect(row.effectiveMinutes, 25);
+  });
+
+  test('任务「累计」：写流水 + 刷新推进，仍留在推荐池', () async {
+    final id = await add('背单词');
+    await db.startFocus(id);
+    final startedAt = (await db.activeStateRow())!.startedAt;
+
+    await db.settleFocus(
+      task: (await db.taskById(id))!,
+      startedAt: startedAt,
+      effectiveMinutes: 20,
+      complete: false,
+    );
+
+    expect(await db.activeStateRow(), isNull);
+    final task = (await db.taskById(id))!;
+    expect(task.completedAt, isNull);
+    expect(task.lastAdvancedAt, isNotNull);
+    expect(await db.spentMinutesOf([id]), {id: 20});
+    expect((await db.watchActiveTasks().first).single.id, id);
   });
 
   test('项目结算：累加流水、刷新最近推进、不置完成', () async {
@@ -61,6 +84,7 @@ void main() {
       task: (await db.taskById(id))!,
       startedAt: startedAt,
       effectiveMinutes: 0,
+      complete: false,
     );
 
     expect(await db.activeStateRow(), isNull);

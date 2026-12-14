@@ -280,7 +280,7 @@ class _RecommendCard extends ConsumerWidget {
     return SurfaceCard(
       key: ValueKey('recommend_${task.id}'),
       accent: cardColor(task),
-      padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
+      padding: const EdgeInsets.fromLTRB(16, 12, 22, 12),
       // 任务/项目点卡片进入 Active（琐事只在卡片上勾完）
       onTap: task.tier == Tier.chore
           ? null
@@ -312,30 +312,7 @@ class _RecommendCard extends ConsumerWidget {
                   ),
                 ],
                 const SizedBox(height: 7),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    MetaChip(
-                      label: intensityLabel(task.intensity),
-                      icon: intensityIcon(task.intensity),
-                      color: intensityColor(task.intensity),
-                    ),
-                    if (task.estimateMinutes != null)
-                      MetaChip(
-                        label: formatEstimate(task.estimateMinutes!),
-                        icon: Icons.hourglass_bottom,
-                      ),
-                    if (task.ddl != null)
-                      MetaChip(
-                        label: formatDdl(task.ddl!),
-                        icon: ddlTagStyle(scheme, task.ddl!).icon,
-                        color:
-                            ddlTagStyle(scheme, task.ddl!).color ??
-                            scheme.onSurfaceVariant,
-                      ),
-                  ],
-                ),
+                TaskTagRow(task: task),
               ],
             ),
           ),

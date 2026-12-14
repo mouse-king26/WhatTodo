@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../domain/entities/enums.dart';
-import 'theme.dart' show kDdlSoonColor;
+import '../core/db/database.dart';
+import 'theme.dart' show kDdlSoonColor, intensityColor;
 
 /// 视觉基准：页面留白、间距、圆角。各页面只引用这里，不散写数字。
 const double kRadiusCard = 12;
@@ -164,6 +164,103 @@ class MetaChip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 任务卡片的 tag 行（任务列表与主页推荐卡共用）：三个浅灰竖线分四段
+/// ——强度 / DDL / 预计时长 / 上次推进——段宽随内容自适应、整行铺满卡片，
+/// 缺的字段用占位文案（无 / 未开始）填满不留空
+class TaskTagRow extends StatelessWidget {
+  const TaskTagRow({super.key, required this.task});
+
+  final Task task;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final ddl = task.ddl;
+    final dstyle = ddl == null ? null : ddlTagStyle(scheme, ddl);
+    final est = task.estimateMinutes;
+    final last = task.lastAdvancedAt;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        _tag(
+          scheme,
+          (
+            icon: intensityIcon(task.intensity),
+            label: intensityLabel(task.intensity),
+            color: intensityColor(task.intensity),
+          ),
+        ),
+        _divider(scheme),
+        _tag(
+          scheme,
+          (
+            icon: dstyle?.icon ?? Icons.event_outlined,
+            label: ddl == null ? '无' : formatDdl(ddl),
+            color: dstyle?.color,
+          ),
+        ),
+        _divider(scheme),
+        _tag(
+          scheme,
+          (
+            icon: Icons.hourglass_bottom,
+            label: est == null ? '无' : formatEstimate(est),
+            color: null,
+          ),
+        ),
+        _divider(scheme),
+        _tag(
+          scheme,
+          (
+            icon: Icons.history,
+            label: last == null ? '未开始' : formatLastAdvanced(last),
+            color: null,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 一段标签：内容自适应宽度；极端长时整体缩小字号不溢出
+  Widget _tag(
+    ColorScheme scheme,
+    ({IconData icon, String label, Color? color}) tag,
+  ) {
+    final c = tag.color ?? scheme.onSurfaceVariant;
+    return Flexible(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(tag.icon, size: 12, color: c),
+            const SizedBox(width: 3),
+            Text(
+              tag.label,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.3,
+                fontWeight: FontWeight.w500,
+                color: c,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 栏间浅灰竖线：两侧留最小呼吸，内容挤时也不贴字
+  Widget _divider(ColorScheme scheme) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Container(
+          width: 1,
+          height: 14,
+          color: scheme.outlineVariant.withValues(alpha: 0.9),
+        ),
+      );
 }
 
 /// 彩色底上的标签：底色取语义色的浅调，字与图标同色
@@ -640,7 +737,7 @@ String fmtInstanceStart(DateTime d) =>
 String formatDdl(DateTime ddl, {DateTime? now}) {
   final left = ddl.difference(now ?? DateTime.now());
   if (left.isNegative) return '过期 ${_humanize(-left)}';
-  return '还剩 ${_humanize(left)}';
+  return _humanize(left);
 }
 
 String _humanize(Duration d) {
@@ -666,6 +763,15 @@ String _humanize(Duration d) {
 String formatEstimate(int minutes) {
   if (minutes <= 120) return '$minutes 分钟';
   return '${(minutes / 60).toStringAsFixed(1)} 小时';
+}
+
+/// 上次推进距今天数（任务/项目卡片的推进 tag）：当天「今天」，隔天起「N 天前」
+String formatLastAdvanced(DateTime at, {DateTime? now}) {
+  final n = now ?? DateTime.now();
+  final days = DateTime(n.year, n.month, n.day)
+      .difference(DateTime(at.year, at.month, at.day))
+      .inDays;
+  return days < 1 ? '今天' : '$days 天前';
 }
 
 /// 精力档的短标签（分段按钮用）

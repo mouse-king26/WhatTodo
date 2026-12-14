@@ -8,8 +8,6 @@ import 'package:intl/intl.dart';
 
 import '../../app/focus.dart';
 import '../../app/providers.dart';
-import '../../app/theme.dart';
-import '../../app/ui_kit.dart';
 import '../../core/db/database.dart';
 import '../../domain/settlement/settlement.dart';
 import '../form/add_form.dart';
@@ -127,8 +125,6 @@ class _ActivePageState extends ConsumerState<ActivePage>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _Badges(task: task),
-                            const SizedBox(height: 16),
                             Text(
                               task.title,
                               style: theme.textTheme.headlineSmall?.copyWith(
@@ -170,11 +166,16 @@ class _ActivePageState extends ConsumerState<ActivePage>
                         ),
                       ),
                     ),
-                    // 下半：结算钮落在「内容下方空白」的正中
+                    // 下半：结算钮落在页面中间偏下（空余区域中线下方 
+                    // 再垫一个圆钮半径，视觉重心更靠下）
                     Expanded(
-                      child: Center(
-                        child: _SettleButton(
-                          onCharged: () => _openPanel(task, startedAt),
+                      child: Align(
+                        alignment: const Alignment(0, 0.35),
+                        child: Transform.translate(
+                          offset: const Offset(0, 78),
+                          child: _SettleButton(
+                            onCharged: () => _openPanel(task, startedAt),
+                          ),
                         ),
                       ),
                     ),
@@ -240,7 +241,8 @@ class _ActivePageState extends ConsumerState<ActivePage>
                       mode: panel.mode,
                       height: height,
                       onCancel: _closePanel,
-                      onConfirm: (minutes) => _settle(panel, minutes),
+                      onConfirm: (minutes, complete) =>
+                          _settle(panel, minutes, complete),
                     ),
                   ),
                 ),
@@ -280,15 +282,20 @@ class _ActivePageState extends ConsumerState<ActivePage>
     setState(() => _panel = null);
   }
 
-  Future<void> _settle(_PanelData panel, int minutes) async {
-    await ref
-        .read(dbProvider)
-        .settleFocus(
-          task: panel.task,
-          startedAt: panel.startedAt,
-          effectiveMinutes: minutes,
-        );
+  Future<void> _settle(_PanelData panel, int minutes, bool complete) async {
+    await ref.read(dbProvider).settleFocus(
+      task: panel.task,
+      startedAt: panel.startedAt,
+      effectiveMinutes: minutes,
+      complete: complete,
+    );
     if (!mounted) return;
+    // 累计不完结：回主页经个轻提示，免得误以为没结算上
+    if (!complete) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('已累计 $minutes 分钟')));
+    }
     _backHome();
   }
 
@@ -335,44 +342,6 @@ class _TopBar extends ConsumerWidget {
           onPressed: () =>
               showAddForm(context, ref, existingTask: task, lockTier: true),
         ),
-      ],
-    );
-  }
-}
-
-/// 任务档案：性质 / 强度 / 单次投入 / DDL
-class _Badges extends StatelessWidget {
-  const _Badges({required this.task});
-  final Task task;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        MetaChip(
-          label: tierLabel(task.tier),
-          color: tierColor(task.tier),
-        ),
-        MetaChip(
-          label: intensityLabel(task.intensity),
-          icon: intensityIcon(task.intensity),
-          color: intensityColor(task.intensity),
-        ),
-        if (task.estimateMinutes != null)
-          MetaChip(
-            label: formatEstimate(task.estimateMinutes!),
-            icon: Icons.hourglass_bottom,
-          ),
-        if (task.ddl != null)
-          MetaChip(
-            label: formatDdl(task.ddl!),
-            icon: ddlTagStyle(scheme, task.ddl!).icon,
-            color:
-                ddlTagStyle(scheme, task.ddl!).color ?? scheme.onSurfaceVariant,
-          ),
       ],
     );
   }

@@ -126,15 +126,27 @@ void main() {
       expect(nearDdlScore(urgent, ctx(), kWeights), 0); // 走保底，不重复计
     });
 
-    test('刚推进过的条目负分冷却', () {
+    test('刚推进过（≤ 2h）的条目趁热加分，过了窗口不奖不惩', () {
       final fresh = t(
         'fresh',
         lastAdvancedAt: now.subtract(const Duration(hours: 1)),
       );
-      expect(recencyScore(fresh, ctx(), kWeights), kWeights.advanceCooldown);
+      expect(recencyScore(fresh, ctx(), kWeights), kWeights.momentum);
+
+      final edge = t(
+        'edge',
+        lastAdvancedAt: now.subtract(const Duration(hours: 2)),
+      );
+      expect(recencyScore(edge, ctx(), kWeights), kWeights.momentum);
+
+      final past = t(
+        'past',
+        lastAdvancedAt: now.subtract(const Duration(hours: 5)),
+      );
+      expect(recencyScore(past, ctx(), kWeights), 0);
     });
 
-    test('长期积压未动微弱加分', () {
+    test('长期积压未动加分', () {
       final stale = t(
         'stale',
         createdAt: now.subtract(const Duration(days: 10)),

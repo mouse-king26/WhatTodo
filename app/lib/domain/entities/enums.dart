@@ -11,8 +11,5 @@ enum Intensity { low, medium, high }
 /// 首页心理能量档：满血在线 / 常规续航 / 脑子已废
 enum EnergyLevel { full, normal, low }
 
-/// 每日打卡状态：顺畅 / 一般 / 很累
-enum Mood { smooth, ok, tired }
-
 /// 分享解析的 kind 判定（§5.3）
 enum ShareKind { task, schedule, unknown }

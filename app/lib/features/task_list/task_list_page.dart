@@ -225,14 +225,15 @@ class _TaskCard extends StatelessWidget {
       onTap: onTap,
       dim: dim,
       accent: dim ? theme.colorScheme.outlineVariant : cardColor(task),
-      padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(16, 12, 22, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
+          // 标题与操作按钮同一行，tag 独占下一行：tag 多时不与按钮挤
+          Row(
+            children: [
+              Expanded(
+                child: Text(
                   task.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -241,51 +242,18 @@ class _TaskCard extends StatelessWidget {
                     color: dim ? theme.colorScheme.onSurfaceVariant : null,
                   ),
                 ),
-                const SizedBox(height: 7),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: _chips(context),
-                ),
-                if (extra != null) ...[
-                  const SizedBox(height: 7),
-                  Text(extra!, style: theme.textTheme.bodySmall),
-                ],
-              ],
-            ),
+              ),
+              if (trailing != null) ...[const SizedBox(width: 6), trailing!],
+            ],
           ),
-          if (trailing != null) ...[
-            const SizedBox(width: 6),
-            trailing!,
+          const SizedBox(height: 7),
+          TaskTagRow(task: task),
+          if (extra != null) ...[
+            const SizedBox(height: 7),
+            Text(extra!, style: theme.textTheme.bodySmall),
           ],
         ],
       ),
-    );
-  }
-
-  List<Widget> _chips(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return [
-      MetaChip(
-        label: intensityLabel(task.intensity),
-        icon: intensityIcon(task.intensity),
-        color: intensityColor(task.intensity),
-      ),
-      if (task.estimateMinutes != null)
-        MetaChip(
-          label: formatEstimate(task.estimateMinutes!),
-          icon: Icons.hourglass_bottom,
-        ),
-      if (task.ddl != null) _ddlChip(scheme),
-    ];
-  }
-
-  Widget _ddlChip(ColorScheme scheme) {
-    final style = ddlTagStyle(scheme, task.ddl!);
-    return MetaChip(
-      label: formatDdl(task.ddl!),
-      icon: style.icon,
-      color: style.color ?? scheme.onSurfaceVariant,
     );
   }
 }

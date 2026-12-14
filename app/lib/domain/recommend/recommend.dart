@@ -27,8 +27,8 @@ class ScoreWeights {
     this.energyFit = 30,
     this.gapFit = 20,
     this.nearDdl = 15,
-    this.stale = 8,
-    this.advanceCooldown = -25,
+    this.stale = 12,
+    this.momentum = 10,
   });
 
   /// 能量匹配：强度与当前精力档吻合（最高档给满分，差一档给一半）
@@ -40,11 +40,11 @@ class ScoreWeights {
   /// 近端 DDL：1-7 天内到期的平滑加分
   final double nearDdl;
 
-  /// 长期积压未动：微弱加分
+  /// 长期积压未动：加分
   final double stale;
 
-  /// 刚推进过的项目：临时负分冷却
-  final double advanceCooldown;
+  /// 趁热打铁：刚推进过（≤ 2h）的条目加分，接续成本最低
+  final double momentum;
 }
 
 const ScoreWeights kWeights = ScoreWeights();
@@ -52,8 +52,8 @@ const ScoreWeights kWeights = ScoreWeights();
 /// 积压判定：距上次推进（或创建）超过该时长算「长期未动」
 const Duration kStaleAfter = Duration(days: 3);
 
-/// 推进冷却：最近这么多时间内推进过的条目扣分
-const Duration kAdvanceCooldownWindow = Duration(hours: 12);
+/// 趁热窗口：最近这么多时间内推进过的条目加分
+const Duration kMomentumWindow = Duration(hours: 2);
 
 /// 时间窗口上下文（§6.1）
 class RecommendContext {
@@ -156,7 +156,8 @@ double nearDdlScore(Task t, RecommendContext ctx, ScoreWeights w) {
   return w.nearDdl * frac;
 }
 
-/// 冷却与积压分：刚推进过扣分；长期未动微弱加分
+/// 趁热与积压分：2 小时内刚推进过的条目加分；长期未动加分
+/// （两者之间不奖不惩，回平权竞争）
 double recencyScore(Task t, RecommendContext ctx, ScoreWeights w) {
   final last = t.lastAdvancedAt;
   if (last == null) {
@@ -165,7 +166,7 @@ double recencyScore(Task t, RecommendContext ctx, ScoreWeights w) {
     return age > kStaleAfter ? w.stale : 0;
   }
   final sinceAdvance = ctx.now.difference(last);
-  if (sinceAdvance < kAdvanceCooldownWindow) return w.advanceCooldown;
+  if (sinceAdvance <= kMomentumWindow) return w.momentum;
   if (sinceAdvance > kStaleAfter) return w.stale;
   return 0;
 }

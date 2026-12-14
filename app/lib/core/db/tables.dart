@@ -35,7 +35,7 @@ class Tasks extends Table {
   /// 置位 = 软删除；恢复 = 清空（完成与否仍由 completedAt 派生）
   DateTimeColumn get deletedAt => dateTime().nullable()();
 
-  /// 最近推进时刻（结算时刷新；推荐冷却分输入）
+  /// 最近推进时刻（每次结算都刷新——「累计」与「完成」皆写；推荐冷却分输入）
   DateTimeColumn get lastAdvancedAt => dateTime().nullable()();
 
   /// 系统日历镜像事件 id（DDL 点事件，§8）
@@ -92,7 +92,7 @@ class ScheduleInstances extends Table {
   Set<Column> get primaryKey => {id};
 }
 
-/// 结算流水：能量账单与项目累计的记账单位。
+/// 结算流水：项目累计投入的记账单位。
 @DataClassName('Settlement')
 class Settlements extends Table {
   TextColumn get id => text()();
@@ -135,20 +135,6 @@ class PendingShares extends Table {
 
   /// 解析缓存（JSON）；null = 还没解析成功
   TextColumn get parsed => text().nullable()();
-
-  @override
-  Set<Column> get primaryKey => {id};
-}
-
-/// 每日打卡（单行内部表）：只存最近一次打卡，day ≠ 今日即视为未打卡。
-@DataClassName('CheckIn')
-class DailyCheckins extends Table {
-  /// 固定 `current`
-  TextColumn get id => text()();
-
-  /// yyyy-MM-dd
-  TextColumn get day => text()();
-  IntColumn get mood => intEnum<Mood>()();
 
   @override
   Set<Column> get primaryKey => {id};

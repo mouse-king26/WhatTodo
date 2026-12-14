@@ -17,7 +17,7 @@ const _uuid = Uuid();
 
 String newId() => _uuid.v4();
 
-/// 单行内部表（active_state / daily_checkins）的固定主键
+/// 单行内部表（active_state）的固定主键
 const String kActiveStateId = 'current';
 
 @DriftDatabase(
@@ -28,33 +28,38 @@ const String kActiveStateId = 'current';
     Settlements,
     ActiveStates,
     PendingShares,
-    DailyCheckins,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _open());
 
-  /// v3：schedules 加 title（名字属于定义），schedule_instances 去 title
+  /// v4：下线每日打卡，drop daily_checkins（v3→v4 其余数据原样保留）
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
-  /// 开发期数据弃保：升级即清库重建（ARCH §13）。
-  /// 连库里的未知表一起 drop：v1 遗留的 task_events / timer_states 不在
-  /// 本版本的表定义里，drift 的重建不会碰它们
+  /// v3 前的开发期版本：数据弃保，连库里的未知表一起 drop 后重建
+  /// （v1 遗留表不在表定义里，drift 的重建不会碰它们）；
+  /// v3 起为数据基线，升级必须保数据
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) => m.createAll(),
     onUpgrade: (m, from, to) async {
-      final rows = await customSelect(
-        "select name from sqlite_master "
-        "where type = 'table' and name not like 'sqlite_%'",
-      ).get();
-      for (final row in rows) {
-        await customStatement(
-          'drop table if exists "${row.read<String>('name')}"',
-        );
+      if (from < 3) {
+        final rows = await customSelect(
+          "select name from sqlite_master "
+          "where type = 'table' and name not like 'sqlite_%'",
+        ).get();
+        for (final row in rows) {
+          await customStatement(
+            'drop table if exists "${row.read<String>('name')}"',
+          );
+        }
+        await m.createAll();
+        return;
       }
-      await m.createAll();
+      if (from == 3) {
+        await m.deleteTable('daily_checkins');
+      }
     },
   );
 
@@ -250,12 +255,14 @@ class AppDatabase extends _$AppDatabase {
     return (state: row, task: task);
   }
 
-  /// 结算落库（§7.3，同事务）：写流水 → 任务完成 / 项目刷新最近推进 →
-  /// 清聚焦行。endedAt = startedAt + effectiveMinutes（账面区间，不存墙钟）
+  /// 结算落库（§7.3，同事务）：写流水 → 「累计」刷新 lastAdvancedAt
+  /// 回推荐池 / 「完成」再置 completedAt 完结 → 清聚焦行。
+  /// endedAt = startedAt + effectiveMinutes（账面区间，不存墙钟）
   Future<void> settleFocus({
     required Task task,
     required DateTime startedAt,
     required int effectiveMinutes,
+    required bool complete,
   }) async {
     final now = DateTime.now();
     await transaction(() async {
@@ -269,9 +276,12 @@ class AppDatabase extends _$AppDatabase {
         ),
       );
       await (update(tasks)..where((t) => t.id.equals(task.id))).write(
-        task.tier == Tier.project
-            ? TasksCompanion(lastAdvancedAt: Value(now))
-            : TasksCompanion(completedAt: Value(now)),
+        complete
+            ? TasksCompanion(
+                completedAt: Value(now),
+                lastAdvancedAt: Value(now),
+              )
+            : TasksCompanion(lastAdvancedAt: Value(now)),
       );
       await clearFocus();
     });
@@ -517,6 +527,13 @@ class AppDatabase extends _$AppDatabase {
         .getSingleOrNull();
     return schedule != null;
   }
+
+  // ---------------- 数据导出 ----------------
+
+  /// 导出一致性快照到 [targetPath]：VACUUM INTO，不关库、不打断使用。
+  /// 目标文件已存在会失败，调用方先清理。不能在事务内跑
+  Future<void> exportSnapshot(String targetPath) =>
+      customStatement('vacuum into ?', [targetPath]);
 
   // ---------------- 日历镜像触发源 ----------------
 

@@ -1,6 +1,12 @@
+import 'dart:io';
+
 import 'package:device_calendar_plus/device_calendar_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../app/providers.dart';
 import '../../app/ui_kit.dart';
@@ -52,6 +58,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
   bool _checking = false;
   bool _checked = false;
   String? _checkFail;
+
+  // ---- 数据导出：拉起分享面板期间置灰 ----
+  bool _exporting = false;
 
   @override
   void initState() {
@@ -143,6 +152,32 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('已保存')));
       Navigator.of(context).pop();
+    }
+  }
+
+  /// 导出数据库快照（VACUUM INTO 一致性快照，不关库）到临时目录，
+  /// 经系统分享面板存到文件或发给自己。只导 SQLite：
+  /// 设置与 API Key 在 shared_prefs，不进备份
+  Future<void> _export() async {
+    setState(() => _exporting = true);
+    try {
+      final dir = await getTemporaryDirectory();
+      final path = p.join(
+        dir.path,
+        'whattodo-${DateFormat('yyyyMMdd').format(DateTime.now())}.sqlite',
+      );
+      final f = File(path);
+      if (await f.exists()) await f.delete();
+      await ref.read(dbProvider).exportSnapshot(path);
+      await SharePlus.instance.share(ShareParams(files: [XFile(path)]));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('导出失败：$e')));
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
     }
   }
 
@@ -267,6 +302,32 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                   '提醒由系统日历到点弹出，App 不自己发通知。\n'
                   '收不到提醒时依次检查：系统日历 App 的通知权限、'
                   'WhatTodo 分组未被隐藏。',
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(height: 1.5),
+                ),
+              ],
+            ),
+            _group(
+              context,
+              title: '数据',
+              icon: Icons.storage,
+              children: [
+                FilledButton.tonalIcon(
+                  key: const Key('btn_export_db'),
+                  onPressed: _exporting ? null : _export,
+                  icon: _exporting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.file_upload_outlined),
+                  label: Text(_exporting ? '导出中…' : '导出数据备份'),
+                ),
+                Text(
+                  '把数据库导成带日期的快照文件，经系统分享面板保存到文件'
+                  '或发送给自己。不含设置与 API Key。',
                   style: Theme.of(
                     context,
                   ).textTheme.bodySmall?.copyWith(height: 1.5),

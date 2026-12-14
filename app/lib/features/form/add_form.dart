@@ -7,7 +7,8 @@ import 'package:intl/intl.dart';
 import '../../app/instance_gen.dart';
 import '../../app/parse_entry.dart';
 import '../../app/providers.dart';
-import '../../app/theme.dart' show kDdlSoonColor;
+import '../../app/theme.dart'
+    show kDdlSoonColor, kScheduleSeed, buildTheme, tierColor;
 import '../../app/ui_kit.dart';
 import '../../core/db/database.dart';
 import '../../domain/instance/instance_generator.dart';
@@ -37,6 +38,8 @@ Future<ShareOutcome?> showAddForm(
   return showModalBottomSheet<ShareOutcome>(
     context: context,
     isScrollControlled: true,
+    // 底色由表单自己按主题色画（任务=属性色 / 日程=日程绿）
+    backgroundColor: Colors.transparent,
     builder: (ctx) {
       final insets = MediaQuery.viewInsetsOf(ctx).bottom;
       // 键盘弹起时表单会往上长：把可用高度扣掉键盘与顶部安全区，
@@ -769,45 +772,61 @@ class _AddFormState extends ConsumerState<_AddForm> {
         if (mounted) _syncShareState(next.byId(share.id));
       });
     }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // 顶部胶囊：新建时可在任务/日程间切，切换不丢描述；编辑时种类由条目定
-          if (!_editing) ...[
-            SegmentedButton<AddKind>(
-              key: const Key('form_kind'),
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: AddKind.task,
-                  icon: Icon(Icons.check_circle_outline),
-                  label: Text('任务'),
+    // 表单主题色分化（§11）：日程表单用日程绿，任务表单跟当前属性色，
+    // 随表单里的选择实时切换；面板底色也取该种子派生
+    final seed = _kind == AddKind.schedule ? kScheduleSeed : tierColor(_tier);
+    final theme = buildTheme(seed);
+    return Theme(
+      data: theme,
+      child: Material(
+        color:
+            theme.bottomSheetTheme.backgroundColor ??
+            Color.lerp(Colors.white, seed, 0.05)!,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // 顶部胶囊：新建时可在任务/日程间切，切换不丢描述；编辑时种类由条目定
+              if (!_editing) ...[
+                SegmentedButton<AddKind>(
+                  key: const Key('form_kind'),
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                      value: AddKind.task,
+                      icon: Icon(Icons.check_circle_outline),
+                      label: Text('任务'),
+                    ),
+                    ButtonSegment(
+                      value: AddKind.schedule,
+                      icon: Icon(Icons.event),
+                      label: Text('日程'),
+                    ),
+                  ],
+                  selected: {_kind},
+                  onSelectionChanged: (s) => setState(() {
+                    _kind = s.first;
+                    _kindTouched = true;
+                    // 切段后旧段的失败横幅不再有意义
+                    _parseFailed = false;
+                    _previewFailed = false;
+                  }),
                 ),
-                ButtonSegment(
-                  value: AddKind.schedule,
-                  icon: Icon(Icons.event),
-                  label: Text('日程'),
-                ),
+                const SizedBox(height: 12),
               ],
-              selected: {_kind},
-              onSelectionChanged: (s) => setState(() {
-                _kind = s.first;
-                _kindTouched = true;
-                // 切段后旧段的失败横幅不再有意义
-                _parseFailed = false;
-                _previewFailed = false;
-              }),
-            ),
-            const SizedBox(height: 12),
-          ],
-          if (_share) ..._shareHeader(),
-          if (_kind == AddKind.task) ..._taskFields(),
-          if (_kind == AddKind.schedule) ..._scheduleFields(),
-          if (_share) ..._shareActions(),
-        ],
+              if (_share) ..._shareHeader(),
+              if (_kind == AddKind.task) ..._taskFields(),
+              if (_kind == AddKind.schedule) ..._scheduleFields(),
+              if (_share) ..._shareActions(),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -6,7 +6,9 @@ import '../../core/db/database.dart';
 import '../../domain/settlement/settlement.dart';
 
 /// 双模式步进结算面板（ARCHITECTURE §7.2）。模式由调用方在「点开这一刻」
-/// 判定后传入，面板内不再重判；确认回传有效分钟数，取消回 null。
+/// 判定后传入，面板内不再重判；确认回传（有效分钟数，是否完结），取消回 null。
+/// 底部按钮：「取消」+「累计」（记时长回推荐池）+「完成」（仅任务；项目结项
+/// 走任务列表，只有「累计」）。
 class SettlementPanel extends StatefulWidget {
   const SettlementPanel({
     super.key,
@@ -25,7 +27,7 @@ class SettlementPanel extends StatefulWidget {
   final SettlementMode mode;
   final double height;
   final VoidCallback onCancel;
-  final ValueChanged<int> onConfirm;
+  final void Function(int minutes, bool complete) onConfirm;
 
   @override
   State<SettlementPanel> createState() => _SettlementPanelState();
@@ -41,9 +43,9 @@ class _SettlementPanelState extends State<SettlementPanel> {
     setState(() => _minutes = stepMinutes(_minutes, delta));
   }
 
-  void _confirm() {
+  void _confirm(bool complete) {
     HapticFeedback.mediumImpact();
-    widget.onConfirm(_minutes);
+    widget.onConfirm(_minutes, complete);
   }
 
   @override
@@ -144,19 +146,37 @@ class _SettlementPanelState extends State<SettlementPanel> {
                 Expanded(
                   child: OutlinedButton(
                     key: const Key('settle_cancel'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
                     onPressed: widget.onCancel,
                     child: const Text('取消'),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
+                // 「累计」居中最大：结算的主出口（项目的唯一出口）
                 Expanded(
                   flex: 2,
                   child: FilledButton(
-                    key: const Key('settle_confirm'),
-                    onPressed: _confirm,
-                    child: const Text('确认用时'),
+                    key: const Key('settle_advance'),
+                    onPressed: () => _confirm(false),
+                    child: const Text('累计'),
                   ),
                 ),
+                // 「完成」与「取消」等宽的小按钮；结算 ≠ 完成
+                if (widget.task.tier != Tier.project) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.tonal(
+                      key: const Key('settle_complete'),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      onPressed: () => _confirm(true),
+                      child: const Text('完成'),
+                    ),
+                  ),
+                ],
               ],
             ),
           ],
