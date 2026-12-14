@@ -24,7 +24,25 @@ class HomePage extends ConsumerWidget {
     final energy = ref.watch(energyProvider);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('WhatTodo'),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.asset('assets/logo.png', width: 30, height: 30),
+            ),
+            const SizedBox(width: 8),
+            const Text(
+              'What Todo',
+              style: TextStyle(
+                fontFamily: 'Outfit',
+                fontWeight: FontWeight.w500,
+                fontSize: 22,
+                letterSpacing: 0.2,
+              ),
+            ),
+          ],
+        ),
         actions: [
           IconButton(
             key: const Key('btn_tasks'),

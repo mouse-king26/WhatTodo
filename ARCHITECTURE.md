@@ -1,4 +1,4 @@
-# WhatTodo-v2 架构设计
+# WhatTodo 架构设计
 
 > 依据 DESIGN.md 制定。单机应用，无自建后端，唯一网络依赖是用户自备的 LLM API。当前进度与遗留见 STATUS.md。
 
@@ -7,7 +7,7 @@
 | 项 | 选择 |
 |---|---|
 | 框架 | **Flutter (Dart)** |
-| 包名 | `dev.whattodo.app`（与 v1 同名，覆盖安装；无数据迁移，升级即清库重建） |
+| 包名 | `dev.whattodo.app` |
 | 状态管理 | Riverpod |
 | 本地数据库 | drift (SQLite) |
 | 路由 | go_router |
@@ -235,7 +235,7 @@ Active 聚焦页结算的产物，项目累计投入的记账单位。
    - **近端 DDL 分**：1-7 天内到期的条目随临近平滑加分（已逾期的走保底，不重复计）。
    - **趁热与积压分**：2 小时内推进过的条目加分（趁热打铁，接续成本最低）；超过 3 天未推进（无推进记录按创建时间）加分；两者之间不奖不惩。
 
-权重与阈值为 `ScoreWeights` 常量表（24h / 25m / 1-7 天 / 12h / 3 天等），行为由单测锁定。
+权重与阈值为 `ScoreWeights` 常量表（24h / 25m / 1-7 天 / 2h / 3 天等），行为由单测锁定。
 
 ### 6.3 翻页与重置
 
@@ -351,33 +351,19 @@ Material 3 清新浅色主题；页面底色由种子色派生浅调，控件取
 
 不做自动化集成测试；自动化侧只做纯函数单测（`flutter test`），UI 与整机行为由用户在真机上手动验收，助手不模拟 UI 操作（不 `input tap`、不盲点坐标）。
 
-1. **单元测试**（纯函数，`flutter test`）：推荐漏斗（保底占位/打分/跳过队列/空档）、结算异常判定与步进基准、日程实例窗口规划、LLM JSON 解析容错、日历镜像收敛（期望集合 × 实际 id 的建删、提醒提前量、DDL 点事件）、分享幂等键、快照导出与 v3→v4 迁移。测与当前时间有关的 DAO 行为时用相对真实墙钟的日期：固定年月日的测试数据会随时间推移变成「过去」，软删清未来实例这类查询的结果就变了。
-2. **助手侧诊断手段**：`flutter analyze`、`flutter test`（含假数据的临时 widget 测试，用完删；不算验收）、`adb logcat` 定位崩溃、**只读**直查库与 prefs（`adb exec-out run-as dev.whattodo.app cat app_flutter/…sqlite`）。**边界：助手不改设备数据、不注入数据库行、不截图、不输入点击，不把任何设备侧观察当验收依据**——设备上看到的一切由用户判定。**大改完成即构建并装机**：`flutter build apk --debug` 后 `adb install -r`（无设备/失败只提示，不阻塞）；之后的小修不跑 build/install/测试，累计到下一次大改再装机。
+1. **单元测试**（纯函数，`flutter test`）：推荐漏斗（保底占位/打分/跳过队列/空档）、结算异常判定与步进基准、日程实例窗口规划、LLM JSON 解析容错、日历镜像收敛（期望集合 × 实际 id 的建删、提醒提前量、DDL 点事件）、分享幂等键、快照导出与保数据迁移。测与当前时间有关的 DAO 行为时用相对真实墙钟的日期：固定年月日的测试数据会随时间推移变成「过去」，软删清未来实例这类查询的结果就变了。
+2. **助手侧诊断手段**：`flutter analyze`、`flutter test`（含假数据的临时 widget 测试，用完删；不算验收）、`adb logcat` 定位崩溃、**只读**直查库与 prefs（`adb exec-out run-as dev.whattodo.app cat app_flutter/…sqlite`）。**边界：助手不改设备数据、不注入数据库行、不截图、不输入点击，不把任何设备侧观察当验收依据**——设备上看到的一切由用户判定。大改完成即装机（`tools/deploy.sh`），小修默认不装机（详见 AGENTS.md）。
 3. **真机验收**：每个里程碑收尾时，助手产出验收清单（改了什么、应该看到什么、怎么算通过），用户按清单在真机执行。
-4. **手机**：Huawei Mate 20 Pro（Android 10，EMUI）与三星新机（Android 16）；`tools/` 下封装 adb 常用操作。模拟“覆盖安装”只能 `adb install -r`；`pm clear` 会连 shared_prefs 一起清掉（v1 设置键不保留），不要用它模拟升级。
+4. **手机**：Huawei Mate 20 Pro（Android 10，EMUI）与三星新机（Android 16）；`tools/` 下封装 adb 常用操作。模拟“覆盖安装”只能 `adb install -r`；`pm clear` 会连 shared_prefs 一起清掉，不要用它模拟升级。
 
 ## 13. 工程与环境
 
-- **版本与发布**：版本号真源是根目录 `VERSION`，与 `app/pubspec.yaml` 同步，合并到 main 打 `v<版本>` 标签。正式签名密钥（`key.properties` + `whattodo-release.jks`）gitignore 不入库，离线备份。发行包不带 LLM key（`dist.sh` 硬校验签名与包内无 API_Key 内容；自测包由 `deploy.sh` 以 `--dart-define=LLM_API_KEY` 注入根目录 `API_Key`，gitignore）。
-- **同包名覆盖安装**：v2 与 v1 同 applicationId，`install -r` 互相覆盖；签名一致才能覆盖，否则需先卸载（卸载即清 v1 数据）。
-- **drift**：DateTime 列存秒级整数（表默认 `strftime('%s')`），手工注入测试数据用秒，写毫秒会变成 year 58840。改表后重跑 `dart run build_runner build` 并 bump `schemaVersion`；v3 前的开发版本升级走清库重建（连未知表一起 drop），v3 起为数据基线，升级必须写保数据迁移。drift 的 `watch()` 写库 Future 完成后会先发一次仍含旧数据的过期结果，几十毫秒后新流才发正确结果——刚写完别按流结果决策，判定抽纯函数或直查。单测里依赖库流的 provider 拿不到数据（watch 不发射），判定抽成纯函数测。widget 测试里不要直接 `await` drift 查询（fake async 不推进、永久挂住），包 `tester.runAsync(...)`。
+- **版本与发布**：版本号真源是根目录 `VERSION`，与 `app/pubspec.yaml` 同步，合并到 main 打 `v<版本>` 标签。正式签名密钥（`app/android/key.properties` + `whattodo-release.jks`）gitignore 不入库，离线备份。发行包不带 LLM key（`tools/dist.sh` 硬校验签名与包内无 API_Key 内容；自测包由 `tools/deploy.sh` 以 `--dart-define=LLM_API_KEY` 注入根目录 `API_Key`，gitignore）。
+- **覆盖安装**：`install -r` 覆盖必须签名一致，否则需先卸载（卸载即清数据）。
+- **drift**：DateTime 列存秒级整数（表默认 `strftime('%s')`），手工注入测试数据用秒，写毫秒会变成 year 58840。改表后重跑 `dart run build_runner build` 并 bump `schemaVersion`；升级必须写保数据迁移，不得清库重建。drift 的 `watch()` 写库 Future 完成后会先发一次仍含旧数据的过期结果，几十毫秒后新流才发正确结果——刚写完别按流结果决策，判定抽纯函数或直查。单测里依赖库流的 provider 拿不到数据（watch 不发射），判定抽成纯函数测。widget 测试里不要直接 `await` drift 查询（fake async 不推进、永久挂住），包 `tester.runAsync(...)`。
 - **StreamProvider 首帧是 AsyncLoading**：`asData?.value == null` 同时意味着「真的没数据」和「还没发射」，拿它做「现场不存在 → 踢回主页」这类分支，会把刚进页的首帧误判掉。必须先看 `hasValue` 再判 null。另外这类「进入即读现状」的 provider 要 `autoDispose`：页面卸载后 provider 仍抱旧值，下次进入首帧会把旧值当现状（旧值 null → 刚推进的页立刻被踢回）——表现为“要点两次才能进”。
 - **adb / Git Bash**：查库备份用 `adb exec-out run-as dev.whattodo.app cat app_flutter/…sqlite`（必须 exec-out，`adb shell cat` 的换行转换会弄坏库）；Git Bash 需 `export MSYS_NO_PATHCONV=1`（否则 `/data` 被转成本地盘路径），此时本地侧路径用 `$(cygpath -w …)`；`/tmp` 是虚拟路径，Python 代码内部写 `/tmp/...` 会被解析成当前盘符根目录。
 - **Kotlin 增量编译（Windows）**：`device_calendar_plus_android` 开增量编译会在 Windows 上报 `Could not close incremental caches in …/caches-jvm/jvm/kotlin: class-fq-name-to-source.tab…` 而构建失败，`android/gradle.properties` 里 `kotlin.incremental=false` 后正常。
 - **并发会话**：共用 SDK 的 startup lock 与 pub cache（`Waiting for another flutter command…`），互卡时等对方跑完，不 kill `flutter_tester.exe`；Gradle daemon 内存紧张会 JVM crash，`gradlew --stop` 后临时降 `-Xmx` 再 build；偶发 `assembleRelease` 报 `Gradle build daemon has been stopped` 是别的会话跑了 `--stop`，重跑即可。
 - **worktree 清理**（Windows）：`git worktree remove` 因 `app/build/` 长文件名报错删不净时，先 `robocopy <空目录> .worktrees/<slug> /MIR /R:0 /W:0` 清空，再 `rm -rf`，最后 `git worktree prune`。
 - **release 资源压缩**（默认开）：只在 Dart 里按名字用的资源会被判为不可达删掉（构建不报错、装上才炸）。按名字引用的资源加进 `res/raw/keep.xml` 的 `tools:keep`，构建后 `aapt2 dump resources` 确认。本 App 无常驻通知图标资源（提醒走系统日历）。
-
-## 14. 里程碑
-
-| 阶段 | 内容 | 验收 |
-|---|---|---|
-| M0 骨架 | Flutter 工程 + 依赖 + drift schema + 路由/主题 + 设置页（LLM 配置）+ 播种 | 空壳可装机，设置页可存 LLM 配置 |
-| M1 录入 | 添加/编辑表单 + 解析预测（含 error/warning）+ 任务列表（已完成/已删除） | 手测录入→解析→落库→列表可见 |
-| M2 日程 | 实例生成（窗口维护/退避重试/红横幅）+ 日程列表 | 日程定义→实例生成落库、列表可见 |
-| M3 日历镜像 | device_calendar_plus 写入（独立分组镜像，含任务 DDL）+ 提醒改由系统日历（拆除 App 内通知子系统） | 系统日历见镜像事件、到点收到日历提醒 |
-| M4 主页 | 推荐漏斗 + 精力档（决定主题色）+ 换一批/跳过队列/重置 + 空档提示 | 手测排序符合漏斗规则 |
-| M5 Active | 聚焦页 + 双模式步进结算 + 先放一放 + kill 后现场恢复 | kill 重开直达 Active，结算落账正确 |
-| M6 分享 | 分享接收（文字/图片）+ 快捷表单（确认/丢弃）+ 幂等 | adb 模拟分享实测（含 kill 后恢复） |
-| M7 导出 | SQLite 快照导出（分享面板）+ 复盘下线（v3→v4 保数据迁移） | 真机导出成功、覆盖安装数据保留 |
-| M8 打磨 | 动画走查、真机全流程回归、发布准备 | 全流程通过 |

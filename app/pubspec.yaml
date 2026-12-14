@@ -3,7 +3,7 @@ description: "是啊做什么 — 本地优先的 AI 任务与日程助手（And
 publish_to: 'none'
 
 # 版本号真源是根目录 VERSION，两者同步
-version: 0.6.0+14
+version: 1.0.0+15
 
 environment:
   sdk: ^3.13.7
@@ -40,3 +40,9 @@ flutter:
 
   assets:
     - assets/prompts/
+    - assets/logo.png
+
+  fonts:
+    - family: Outfit
+      fonts:
+        - asset: assets/fonts/Outfit.ttf

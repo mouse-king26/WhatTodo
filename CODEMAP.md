@@ -99,5 +99,5 @@
 | `app/test/domain/recommend_test.dart` | 推荐漏斗单测（保底/打分/跳过/空档） | — |
 | `app/test/domain/settlement_test.dart` | 结算单测（异常判定/取整基准/步进/宽容期） | — |
 | `app/test/db/focus_dao_test.dart` | 聚焦与结算 DAO 单测（进出/落库/删聚焦中任务/失效恢复） | — |
-| `app/test/db/export_test.dart` | 快照导出与 v3→v4 迁移单测 | — |
+| `app/test/db/export_test.dart` | 快照导出与保数据迁移单测 | — |
 | `app/test/domain/share_parse_test.dart` | 分享解析容错/回读、幂等键、暂存 DAO 单测 | — |
